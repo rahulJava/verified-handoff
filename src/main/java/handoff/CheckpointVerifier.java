@@ -10,8 +10,9 @@ import java.util.*;
  * changes outside the originally recorded set (a previously clean tracked
  * file edited, a new untracked test) are detected instead of approved.
  *
- * Outcomes: MATCH (checked state identical), DRIFT_DETECTED (differences,
- * each tagged INVALIDATING or REVIEW), INDETERMINATE (could not check --
+ * Outcomes: MATCH (identical), REVIEW_REQUIRED (only REVIEW differences;
+ * human review, CI may allow or block by policy), DRIFT_DETECTED (at least
+ * one INVALIDATING difference), INDETERMINATE (could not check --
  * git failure, workspace changed mid-verification; never silently MATCH).
  * Branch policy: a branch change with identical HEAD and inventory is REVIEW
  * drift, not invalidating; HEAD change is invalidating.
@@ -60,13 +61,11 @@ public final class CheckpointVerifier {
 
         RepositoryState was = cp.repository();
         List<String> reasons = new ArrayList<>();
-        boolean wasIdentified = !was.repositoryId().startsWith("unidentified:");
-        boolean nowIdentified = !now.repositoryId().startsWith("unidentified:");
-        if (wasIdentified && nowIdentified && !was.repositoryId().equals(now.repositoryId()))
+        if (!was.repositoryId().equals(now.repositoryId()))
             reasons.add("INVALIDATING: repository mismatch: checkpoint=" + was.repositoryId()
                     + " current=" + now.repositoryId());
-        if (!wasIdentified || !nowIdentified)
-            unverified.add("repository identity (no origin remote on one side; HEAD/inventory still compared)");
+        if (was.repositoryId().startsWith("local-root:"))
+            unverified.add("repository identity is root-commit based (no origin remote); clones/forks sharing the root commit share this identity");
         if (!was.head().equals(now.head()))
             reasons.add("INVALIDATING: HEAD moved: checkpoint=" + was.head() + " current=" + now.head());
         if (!Objects.equals(was.branch(), now.branch()))
@@ -98,8 +97,9 @@ public final class CheckpointVerifier {
                 reasons.add(severity(cp, f.path()) + ": " + kind + ": " + f.path() + " (" + f.status() + ")");
             }
         }
-        VerificationStatus status = reasons.isEmpty()
-                ? VerificationStatus.MATCH : VerificationStatus.DRIFT_DETECTED;
+        VerificationStatus status = reasons.isEmpty() ? VerificationStatus.MATCH
+                : reasons.stream().allMatch(r->r.startsWith("REVIEW:"))
+                  ? VerificationStatus.REVIEW_REQUIRED : VerificationStatus.DRIFT_DETECTED;
         return new VerificationResult(status, reasons, checked, unverified);
     }
 
@@ -108,9 +108,10 @@ public final class CheckpointVerifier {
      *  the prior evidence. Detection is never suppressed either way. */
     private static String severity(Checkpoint cp, String path) {
         if (cp.verificationScope().isEmpty()) return "INVALIDATING";
-        for (String prefix : cp.verificationScope())
-            if (path.equals(prefix) || path.startsWith(prefix.endsWith("/") ? prefix : prefix + "/")
-                    || path.startsWith(prefix)) return "INVALIDATING";
+        for (String raw : cp.verificationScope()) {
+            String prefix=raw.endsWith("/")?raw.substring(0,raw.length()-1):raw;
+            if (path.equals(prefix) || path.startsWith(prefix + "/")) return "INVALIDATING";
+        }
         return "REVIEW";
     }
 
@@ -124,14 +125,22 @@ public final class CheckpointVerifier {
     }
     private static String shortHash(String h) { return h == null ? "null" : h.substring(0, Math.min(8, h.length())); }
 
-    /**
-     * Test-evidence check: a green exit code is not proof the intended test
-     * ran (the article's opening: one workspace ran 2 tests, the other 1,
-     * both green). Verified only if the named test is in testIds, at least
-     * one test ran, none failed, and the exit code was 0.
-     */
+    /** Historical/fresh evidence proof: explicit PASSED outcome for the exact
+     * test in a COMPLETE evidence record from one execution, exit 0, and no
+     * failed/error outcomes. Declared IDs alone never verify. */
     public static boolean testEvidenceVerified(ExecutionEvidence ev, String requiredTestId) {
-        return ev.exitCode() == 0 && ev.testsRun() >= 1 && ev.testsFailed() == 0
-                && ev.testIds().contains(requiredTestId);
+        return testEvidenceProblem(ev,requiredTestId)==null;
+    }
+    public static String testEvidenceProblem(ExecutionEvidence ev, String requiredTestId) {
+        if(ev==null) return "missing execution evidence";
+        if(!"COMPLETE".equals(ev.evidenceStatus())) return "evidence status is "+ev.evidenceStatus();
+        if(ev.exitCode()!=0) return "command exit code was "+ev.exitCode();
+        if(ev.testsRun()<1) return "zero tests ran (unknown selector or no execution)";
+        Optional<TestOutcome> o=ev.testOutcomes().stream().filter(x->x.testId().equals(requiredTestId)).findFirst();
+        if(o.isEmpty()) return "required test absent from parsed outcomes";
+        if(o.get().status()!=TestOutcomeStatus.PASSED) return "required test outcome was "+o.get().status();
+        if(ev.testOutcomes().stream().anyMatch(x->x.status()==TestOutcomeStatus.FAILED||x.status()==TestOutcomeStatus.ERROR))
+            return "another test failed or errored";
+        return null;
     }
 }

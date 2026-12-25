@@ -41,7 +41,7 @@ record Checkpoint(int schemaVersion, String checkpointId, String taskId, String 
     static Checkpoint fromJson(String text) {
         Map<String, Object> m = asMap(Json.parse(text), "checkpoint");
         int schema = reqInt(m, "schemaVersion");
-        if (schema != 1) throw new IllegalArgumentException("unsupported schemaVersion: " + schema);
+        if (schema != 1 && schema != 2) throw new IllegalArgumentException("unsupported schemaVersion: " + schema);
         RepositoryState repo = RepositoryState.fromJsonMap(asMap(req(m, "repository"), "repository"));
         List<ExecutionEvidence> ev = new ArrayList<>();
         for (Object o : asList(req(m, "executionEvidence"), "executionEvidence"))
@@ -100,14 +100,14 @@ record Checkpoint(int schemaVersion, String checkpointId, String taskId, String 
     }
 }
 
-/** branch == null means detached HEAD. repositoryId is the origin remote URL,
- *  or "unidentified:no-remote" when there is none (identity then unverified;
- *  two local clones of the same commit must not fail merely for living at
- *  different paths, which is exactly the article's two-workspace case). */
-record RepositoryState(String repositoryId, String head, String branch, List<FileFingerprint> files) {
+/** branch == null means detached HEAD. repositoryId is the normalized origin
+ *  URL, or local-root:<root commits> without origin. repositoryStorageId is a
+ *  filesystem-safe slug plus hash used for repository-scoped storage. */
+record RepositoryState(String repositoryId, String repositoryStorageId, String head, String branch, List<FileFingerprint> files) {
     Map<String, Object> toJsonMap() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("repositoryId", repositoryId);
+        m.put("repositoryStorageId", repositoryStorageId);
         m.put("head", head);
         m.put("branch", branch);
         m.put("files", files.stream().map(FileFingerprint::toJsonMap).toList());
@@ -117,7 +117,10 @@ record RepositoryState(String repositoryId, String head, String branch, List<Fil
         List<FileFingerprint> files = new ArrayList<>();
         for (Object o : Checkpoint.asList(Checkpoint.req(m, "files"), "repository.files"))
             files.add(FileFingerprint.fromJsonMap(Checkpoint.asMap(o, "repository.files[]")));
-        return new RepositoryState(Checkpoint.reqStr(m, "repositoryId"),
+        String id=Checkpoint.reqStr(m, "repositoryId");
+        String storage=Checkpoint.optStr(m,"repositoryStorageId");
+        if(storage==null) storage=Git.storageId(id); // schema v1 compatibility
+        return new RepositoryState(id, storage,
                 Checkpoint.reqStr(m, "head"), Checkpoint.optStr(m, "branch"), files);
     }
 }
@@ -156,24 +159,64 @@ record FileFingerprint(String path, String status, String worktreeSha256, String
     }
 }
 
-record ExecutionEvidence(String command, String workingDirectory, int exitCode,
-                         List<String> testIds, int testsRun, int testsPassed,
-                         int testsFailed, int testsSkipped, String outputTail) {
+enum TestOutcomeStatus { PASSED, FAILED, SKIPPED, ERROR, UNKNOWN }
+record TestOutcome(String testId, TestOutcomeStatus status, String source) {
+    Map<String,Object> toJsonMap(){Map<String,Object>m=new LinkedHashMap<>();m.put("testId",testId);m.put("status",status.name());m.put("source",source);return m;}
+    static TestOutcome fromJsonMap(Map<String,Object>m){
+      TestOutcomeStatus st; try{st=TestOutcomeStatus.valueOf(Checkpoint.reqStr(m,"status"));}catch(Exception e){throw new IllegalArgumentException("bad test outcome status");}
+      return new TestOutcome(Checkpoint.reqStr(m,"testId"),st,Checkpoint.optStr(m,"source"));
+    }
+}
+
+/** Execution evidence is tied to one command execution. declaredTestIds are
+ * caller assertions only and are never proof. testOutcomes are parsed from
+ * output/reports produced by that execution. evidenceStatus is COMPLETE only
+ * when a recognizable test report/summary was parsed; otherwise INCOMPLETE or
+ * MALFORMED, and required-test verification must fail. */
+record ExecutionEvidence(String executionId, String command, String workingDirectory,
+                         String startedAt, String finishedAt, int exitCode,
+                         List<String> declaredTestIds, List<TestOutcome> testOutcomes,
+                         int testsRun, int testsPassed, int testsFailed, int testsSkipped,
+                         int testsErrored, String evidenceStatus, List<String> reportFiles,
+                         String outputTail) {
+    // Compatibility constructor for old tests/callers: supplied IDs are declared, not outcomes.
+    ExecutionEvidence(String command,String workingDirectory,int exitCode,List<String> testIds,
+                      int testsRun,int testsPassed,int testsFailed,int testsSkipped,String outputTail){
+      this("legacy-unbound",command,workingDirectory,null,null,exitCode,testIds,List.of(),
+           testsRun,testsPassed,testsFailed,testsSkipped,0,"INCOMPLETE",List.of(),outputTail);
+    }
+    List<String> testIds(){return testOutcomes.stream().map(TestOutcome::testId).toList();}
     Map<String, Object> toJsonMap() {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("command", command); m.put("workingDirectory", workingDirectory);
-        m.put("exitCode", exitCode); m.put("testIds", new ArrayList<>(testIds));
+        m.put("executionId",executionId); m.put("command", command); m.put("workingDirectory", workingDirectory);
+        m.put("startedAt",startedAt); m.put("finishedAt",finishedAt);
+        m.put("exitCode", exitCode); m.put("declaredTestIds", new ArrayList<>(declaredTestIds));
+        m.put("testOutcomes",testOutcomes.stream().map(TestOutcome::toJsonMap).toList());
+        // Derived convenience list; consumers must use testOutcomes for proof.
+        m.put("testIds", testIds());
         m.put("testsRun", testsRun); m.put("testsPassed", testsPassed);
-        m.put("testsFailed", testsFailed); m.put("testsSkipped", testsSkipped);
+        m.put("testsFailed", testsFailed); m.put("testsSkipped", testsSkipped); m.put("testsErrored",testsErrored);
+        m.put("evidenceStatus",evidenceStatus); m.put("reportFiles",new ArrayList<>(reportFiles));
         m.put("outputTail", outputTail);
         return m;
     }
     static ExecutionEvidence fromJsonMap(Map<String, Object> m) {
-        return new ExecutionEvidence(Checkpoint.reqStr(m, "command"),
-                Checkpoint.reqStr(m, "workingDirectory"), Checkpoint.reqInt(m, "exitCode"),
-                Checkpoint.strList(m, "testIds"), Checkpoint.reqInt(m, "testsRun"),
-                Checkpoint.reqInt(m, "testsPassed"), Checkpoint.reqInt(m, "testsFailed"),
-                Checkpoint.reqInt(m, "testsSkipped"), Checkpoint.optStr(m, "outputTail"));
+        List<TestOutcome> outcomes=new ArrayList<>();
+        if(m.containsKey("testOutcomes")) for(Object o:Checkpoint.asList(m.get("testOutcomes"),"testOutcomes"))
+            outcomes.add(TestOutcome.fromJsonMap(Checkpoint.asMap(o,"testOutcomes[]")));
+        List<String> declared=m.containsKey("declaredTestIds")?Checkpoint.strList(m,"declaredTestIds")
+            :(m.containsKey("testIds")?Checkpoint.strList(m,"testIds"):List.of()); // v1 IDs were assertions
+        return new ExecutionEvidence(
+            m.containsKey("executionId")?Checkpoint.reqStr(m,"executionId"):"legacy-unbound",
+            Checkpoint.reqStr(m, "command"), Checkpoint.reqStr(m, "workingDirectory"),
+            Checkpoint.optStr(m,"startedAt"),Checkpoint.optStr(m,"finishedAt"),
+            Checkpoint.reqInt(m, "exitCode"), declared, outcomes,
+            Checkpoint.reqInt(m, "testsRun"), Checkpoint.reqInt(m, "testsPassed"),
+            Checkpoint.reqInt(m, "testsFailed"), Checkpoint.reqInt(m, "testsSkipped"),
+            m.containsKey("testsErrored")?Checkpoint.reqInt(m,"testsErrored"):0,
+            m.containsKey("evidenceStatus")?Checkpoint.reqStr(m,"evidenceStatus"):"INCOMPLETE",
+            m.containsKey("reportFiles")?Checkpoint.strList(m,"reportFiles"):List.of(),
+            Checkpoint.optStr(m, "outputTail"));
     }
 }
 
@@ -206,7 +249,7 @@ record Hypothesis(String statement, String status) {
     }
 }
 
-enum VerificationStatus { MATCH, DRIFT_DETECTED, INDETERMINATE }
+enum VerificationStatus { MATCH, REVIEW_REQUIRED, DRIFT_DETECTED, INDETERMINATE }
 
 /** reasons are prefixed INVALIDATING: (prior evidence no longer applies) or
  *  REVIEW: (a real difference that may not invalidate the task, e.g. an
@@ -216,6 +259,9 @@ record VerificationResult(VerificationStatus status, List<String> reasons,
     Map<String, Object> toJsonMap() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("status", status.name());
+        m.put("reviewOnly", status==VerificationStatus.REVIEW_REQUIRED);
+        m.put("invalidatingCount", reasons.stream().filter(r->r.startsWith("INVALIDATING:")).count());
+        m.put("reviewCount", reasons.stream().filter(r->r.startsWith("REVIEW:")).count());
         m.put("reasons", new ArrayList<>(reasons));
         m.put("checkedScope", new ArrayList<>(checkedScope));
         m.put("unverified", new ArrayList<>(unverified));

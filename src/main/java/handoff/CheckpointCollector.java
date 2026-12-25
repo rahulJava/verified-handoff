@@ -7,74 +7,67 @@ import java.time.Instant;
 import java.util.*;
 import java.util.regex.*;
 
-/** Capture: deterministic observation (repository + execution evidence) plus
- *  caller-supplied interpretation (goal, decisions, hypotheses). Throws on any
- *  git failure; never emits a checkpoint for a repository it could not read. */
+/** Capture deterministic observations. runAndRecord executes only a command
+ * supplied by the current caller (trusted project command), never a command
+ * read from a checkpoint. Evidence is bound to that execution by executionId,
+ * timestamps, pre/post Surefire report fingerprints, and parsed outcomes. */
 public final class CheckpointCollector {
-
     public static Checkpoint capture(Path repo, String taskId, String goal,
             List<String> completionCriteria, List<ExecutionEvidence> evidence,
             List<DecisionRecord> decisions, List<Hypothesis> hypotheses,
             String stopReason, String nextStep, List<String> verificationScope,
             String excludeRel) throws IOException, InterruptedException {
         RepositoryState state = Git.observe(repo, excludeRel);
-        return new Checkpoint(1, UUID.randomUUID().toString(), taskId,
+        return new Checkpoint(2, UUID.randomUUID().toString(), taskId,
                 Instant.now().toString(), goal, completionCriteria, state, evidence,
                 decisions, hypotheses, stopReason, nextStep, verificationScope);
     }
 
-    /**
-     * Actually run a command in the repository and record what happened.
-     * Test counts are parsed from a Maven Surefire-style summary line
-     * ("Tests run: N, Failures: F, Errors: E, Skipped: S") when present, and
-     * testIds are taken from surefire TEST-*.xml reports when they exist;
-     * otherwise counts stay 0 and testIds stay as supplied. Exit code 0 alone
-     * is recorded as exactly that -- not as proof a named test ran.
-     */
     public static ExecutionEvidence runAndRecord(Path repo, String command,
-            List<String> suppliedTestIds) throws IOException, InterruptedException {
-        Process p = new ProcessBuilder("sh", "-c", command).directory(repo.toFile())
+            List<String> declaredTestIds) throws IOException, InterruptedException {
+        Path root=Git.root(repo);
+        SurefireReports.Snapshot before=SurefireReports.snapshot(root);
+        String executionId=UUID.randomUUID().toString();
+        Instant started=Instant.now();
+        Process p=new ProcessBuilder("sh","-c",command).directory(root.toFile())
                 .redirectErrorStream(true).start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        int exit = p.waitFor();
-        int run = 0, failed = 0, skipped = 0;
-        Matcher m = Pattern.compile(
-                "Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+)").matcher(out);
-        while (m.find()) { // last summary wins (per-class lines precede the total in some setups)
-            run = Integer.parseInt(m.group(1));
-            failed = Integer.parseInt(m.group(2)) + Integer.parseInt(m.group(3));
-            skipped = Integer.parseInt(m.group(4));
-        }
-        List<String> testIds = new ArrayList<>(suppliedTestIds);
-        for (String id : surefireTestIds(repo)) if (!testIds.contains(id)) testIds.add(id);
-        String tail = out.length() > 2000 ? out.substring(out.length() - 2000) : out;
-        return new ExecutionEvidence(command, repo.toAbsolutePath().toString(), exit,
-                testIds, run, Math.max(0, run - failed - skipped), failed, skipped, tail.strip());
-    }
+        String out=new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
+        int exit=p.waitFor(); Instant finished=Instant.now();
 
-    /** Testcase ids ("ClassName#method") from target/surefire-reports/TEST-*.xml. */
-    static List<String> surefireTestIds(Path repo) throws IOException {
-        Path dir = repo.resolve("target/surefire-reports");
-        if (!Files.isDirectory(dir)) return List.of();
-        List<String> ids = new ArrayList<>();
-        Pattern tc = Pattern.compile("<testcase[^>]*name=\"([^\"]+)\"[^>]*classname=\"([^\"]+)\"");
-        Pattern tc2 = Pattern.compile("<testcase[^>]*classname=\"([^\"]+)\"[^>]*name=\"([^\"]+)\"");
-        try (var stream = Files.list(dir)) {
-            for (Path f : stream.filter(f -> f.getFileName().toString().startsWith("TEST-")
-                    && f.toString().endsWith(".xml")).sorted().toList()) {
-                String xml = Files.readString(f);
-                Matcher a = tc.matcher(xml);
-                while (a.find()) ids.add(simpleName(a.group(2)) + "#" + a.group(1));
-                if (ids.isEmpty()) {
-                    Matcher b = tc2.matcher(xml);
-                    while (b.find()) ids.add(simpleName(b.group(1)) + "#" + b.group(2));
-                }
-            }
+        Map<String,TestOutcome> byId=new LinkedHashMap<>();
+        // Plain runner lines: PASS/FAIL/SKIP/ERROR Class#method
+        Matcher lines=Pattern.compile("(?m)^(PASS|FAIL|SKIP|SKIPPED|ERROR)\\s+([A-Za-z_$][\\w.$]*#[A-Za-z_$][\\w$]*)\\b").matcher(out);
+        while(lines.find()){
+            TestOutcomeStatus st=switch(lines.group(1)){
+                case "PASS"->TestOutcomeStatus.PASSED; case "FAIL"->TestOutcomeStatus.FAILED;
+                case "ERROR"->TestOutcomeStatus.ERROR; default->TestOutcomeStatus.SKIPPED;};
+            byId.put(lines.group(2),new TestOutcome(lines.group(2),st,"stdout:"+executionId));
         }
-        return ids;
-    }
-    private static String simpleName(String fqcn) {
-        int dot = fqcn.lastIndexOf('.');
-        return dot < 0 ? fqcn : fqcn.substring(dot + 1);
+        SurefireReports.Parsed surefire=SurefireReports.parseChanged(root,before);
+        for(TestOutcome o:surefire.outcomes()) byId.put(o.testId(),o); // report wins over stdout
+        List<TestOutcome> outcomes=new ArrayList<>(byId.values());
+
+        int run=0,failed=0,errors=0,skipped=0; boolean summary=false;
+        Matcher m=Pattern.compile("Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+)").matcher(out);
+        while(m.find()){summary=true;run=Integer.parseInt(m.group(1));failed=Integer.parseInt(m.group(2));
+            errors=Integer.parseInt(m.group(3));skipped=Integer.parseInt(m.group(4));}
+        if(!outcomes.isEmpty()){
+            // Individual outcomes are authoritative for counts when present.
+            run=(int)outcomes.stream().filter(o->o.status()!=TestOutcomeStatus.SKIPPED).count();
+            failed=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.FAILED).count();
+            errors=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.ERROR).count();
+            skipped=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.SKIPPED).count();
+        }
+        int passed=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.PASSED).count();
+        String status;
+        if(surefire.status().equals("MALFORMED")) status="MALFORMED";
+        else if(outcomes.isEmpty()) status="INCOMPLETE"; // incl. unknown selector / zero tests
+        else if(summary && run+skipped!=outcomes.size()) status="INCOMPLETE";
+        else status="COMPLETE";
+        List<String> reports=surefire.outcomes().stream().map(TestOutcome::source).distinct().toList();
+        String tail=out.length()>2000?out.substring(out.length()-2000):out;
+        if(!surefire.errors().isEmpty()) tail=(tail+"\nSurefire report errors: "+surefire.errors()).strip();
+        return new ExecutionEvidence(executionId,command,root.toString(),started.toString(),finished.toString(),
+            exit,List.copyOf(declaredTestIds),outcomes,run,passed,failed,skipped,errors,status,reports,tail.strip());
     }
 }

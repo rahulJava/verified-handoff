@@ -63,8 +63,34 @@ final class Git {
 
     static String repositoryId(Path root) throws IOException, InterruptedException {
         ProcResult r = run(root, "remote", "get-url", "origin");
-        if (r.exitCode() == 0) return new String(r.stdout(), StandardCharsets.UTF_8).strip();
-        return "unidentified:no-remote";
+        if (r.exitCode() == 0) return normalizeRemote(new String(r.stdout(), StandardCharsets.UTF_8).strip());
+        return "local-root:" + rootCommits(root);
+    }
+    /** Normalize equivalent origin spellings; credentials are never retained. */
+    static String normalizeRemote(String url) {
+        String u=url.strip();
+        u=u.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://[^@/]+@","https://");
+        u=u.replaceFirst("^git@([^:]+):","https://$1/");
+        u=u.replaceFirst("^ssh://git@","https://");
+        if(u.endsWith(".git")) u=u.substring(0,u.length()-4);
+        while(u.endsWith("/")) u=u.substring(0,u.length()-1);
+        int scheme=u.indexOf("://");
+        if(scheme>=0){int slash=u.indexOf('/',scheme+3); if(slash>0) u=u.substring(0,slash).toLowerCase(Locale.ROOT)+u.substring(slash);}
+        return u;
+    }
+    static String rootCommits(Path root) throws IOException, InterruptedException {
+        ProcResult r=run(root,"rev-list","--max-parents=0","HEAD");
+        if(r.exitCode()==0){
+          List<String> roots=new String(r.stdout(),StandardCharsets.UTF_8).lines().map(String::strip).filter(x->!x.isBlank()).sorted().toList();
+          if(!roots.isEmpty()) return String.join(",",roots);
+        }
+        return "path:"+root.toAbsolutePath().normalize();
+    }
+    static String storageId(String repositoryId){
+        String slug=repositoryId.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","-").replaceAll("^-+|-+$","");
+        if(slug.length()>48) slug=slug.substring(0,48).replaceAll("-+$","");
+        if(slug.isBlank()) slug="repository";
+        return slug+"-"+sha256(repositoryId.getBytes(StandardCharsets.UTF_8)).substring(0,16);
     }
 
     static String sha256(byte[] bytes) {
@@ -142,7 +168,7 @@ final class Git {
     static RepositoryState observe(Path repo, String excludeRel)
             throws IOException, InterruptedException {
         Path root = root(repo);
-        return new RepositoryState(repositoryId(root), head(root), branch(root),
+        String id=repositoryId(root); return new RepositoryState(id, storageId(id), head(root), branch(root),
                 inventory(root, excludeRel));
     }
 }
