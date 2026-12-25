@@ -1,14 +1,15 @@
 {
-  "schemaVersion": 1,
-  "checkpointId": "be447d0e-f5a0-479c-8c56-21ebacf214b5",
+  "schemaVersion": 2,
+  "checkpointId": "881df00a-d369-45cd-b5eb-12af96d6ba6b",
   "taskId": "cancel-fix",
-  "capturedAt": "2026-12-25T19:58:23.488510758Z",
+  "capturedAt": "2026-12-25T23:44:44.030696576Z",
   "goal": "cancel stops pending transfer",
   "completionCriteria": [
     "SyncClientTest#cancelStopsPendingTransfer passes"
   ],
   "repository": {
-    "repositoryId": "unidentified:no-remote",
+    "repositoryId": "local-root:a89bf3c86002e64181d7c35857afbd4a32874eb8",
+    "repositoryStorageId": "local-root-a89bf3c86002e64181d7c35857afbd4a32874-99ae313436fecd5f",
     "head": "a89bf3c86002e64181d7c35857afbd4a32874eb8",
     "branch": "master",
     "files": [
@@ -21,16 +22,32 @@
       {
         "path": "src/SyncClientTest.java",
         "status": "modified",
-        "worktreeSha256": "0be3457dca7729993530746b9582aa7945bedf98e163e3d68f47e97fbb3d087d",
+        "worktreeSha256": "62bccd6287d92afd13f7b686108a8db304da96f277f1e5a3f57b19fc85cfce84",
         "indexSha256": null
       }
     ]
   },
   "executionEvidence": [
     {
+      "executionId": "cff5db34-56e8-45f3-a3b3-18ca21c07ab0",
       "command": "javac -d out src/SyncClient.java src/SyncClientTest.java && java -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp out SyncClientTest",
-      "workingDirectory": "/tmp/tmp.FRUplnAFPx/a",
+      "workingDirectory": "/tmp/tmp.hCEWYCekc9/a",
+      "startedAt": "2026-12-25T23:44:43.149667493Z",
+      "finishedAt": "2026-12-25T23:44:43.899908395Z",
       "exitCode": 0,
+      "declaredTestIds": [],
+      "testOutcomes": [
+        {
+          "testId": "SyncClientTest#transfersQueuedChunks",
+          "status": "PASSED",
+          "source": "stdout:cff5db34-56e8-45f3-a3b3-18ca21c07ab0"
+        },
+        {
+          "testId": "SyncClientTest#cancelStopsPendingTransfer",
+          "status": "PASSED",
+          "source": "stdout:cff5db34-56e8-45f3-a3b3-18ca21c07ab0"
+        }
+      ],
       "testIds": [
         "SyncClientTest#transfersQueuedChunks",
         "SyncClientTest#cancelStopsPendingTransfer"
@@ -39,6 +56,9 @@
       "testsPassed": 2,
       "testsFailed": 0,
       "testsSkipped": 0,
+      "testsErrored": 0,
+      "evidenceStatus": "COMPLETE",
+      "reportFiles": [],
       "outputTail": "PASS SyncClientTest#transfersQueuedChunks\nPASS SyncClientTest#cancelStopsPendingTransfer\nTests run: 2, Failures: 0, Errors: 0, Skipped: 0"
     }
   ],

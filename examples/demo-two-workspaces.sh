@@ -66,8 +66,7 @@ java -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp out handoff.CheckpointCl
   --stop-reason "switching assistants" --next-step "verify, rerun regression test, then commit" \
   --scope src/SyncClient.java --scope src/SyncClientTest.java \
   --run-command "javac -d out src/SyncClient.java src/SyncClientTest.java && java -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp out SyncClientTest" \
-  --test-id "SyncClientTest#transfersQueuedChunks" \
-  --test-id "SyncClientTest#cancelStopsPendingTransfer"
+  --require-test "SyncClientTest#cancelStopsPendingTransfer"
 echo "--- verify checkpoint from A inside B (expect DRIFT_DETECTED, exit 2) ---"
 set +e
 java -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp out handoff.CheckpointCli resume --repo "$TMP/b" --checkpoint "$TMP/checkpoint.json" \
@@ -76,7 +75,8 @@ echo "exit code: $?"
 set -e
 echo "--- verify checkpoint from A inside A (expect MATCH, exit 0) ---"
 java -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp out handoff.CheckpointCli resume --repo "$TMP/a" --checkpoint "$TMP/checkpoint.json" \
-  --require-test "SyncClientTest#cancelStopsPendingTransfer"
+  --require-test "SyncClientTest#cancelStopsPendingTransfer" \
+  --fresh-test-command "javac -d out src/SyncClient.java src/SyncClientTest.java && java -cp out SyncClientTest SyncClientTest#cancelStopsPendingTransfer"
 echo "exit code: $?"
 cp "$TMP/checkpoint.json" "$COMPANION/examples/example-checkpoint.json"
 echo "example checkpoint copied to examples/example-checkpoint.json"
