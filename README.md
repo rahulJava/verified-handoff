@@ -4,6 +4,10 @@ Verify AI coding handoffs before resuming work.
 
 Same repository and same commit do not always mean the same workspace. One AI session may leave uncommitted code and test evidence in one directory, while the next session starts in another directory where that code and test do not exist. This project captures a checkpoint of the first workspace and lets the receiving assistant verify its own workspace before trusting the summary.
 
+## Works with any AI coding assistant
+
+This is not tied to one vendor. The skill is plain Markdown and the verifier is a small Java command-line tool. Claude, ChatGPT, Codex, Gemini, Cursor, Copilot, or any other assistant can use it if it can read project files and run shell commands. If an assistant cannot run commands, a human or CI job can run the verifier and give the assistant the result.
+
 ## Install
 
 Requirements: Java 21 or newer and Git on your PATH.
