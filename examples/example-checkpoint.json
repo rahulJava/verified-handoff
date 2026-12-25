@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "checkpointId": "be447d0e-f5a0-479c-8c56-21ebacf214b5",
+  "taskId": "cancel-fix",
+  "capturedAt": "2026-12-25T19:58:23.488510758Z",
+  "goal": "cancel stops pending transfer",
+  "completionCriteria": [
+    "SyncClientTest#cancelStopsPendingTransfer passes"
+  ],
+  "repository": {
+    "repositoryId": "unidentified:no-remote",
+    "head": "a89bf3c86002e64181d7c35857afbd4a32874eb8",
+    "branch": "master",
+    "files": [
+      {
+        "path": "src/SyncClient.java",
+        "status": "modified",
+        "worktreeSha256": "9d790ff7f1ae8dab4edb722c01150a057d62cd41bbc74730e72ee94f04b49c2b",
+        "indexSha256": null
+      },
+      {
+        "path": "src/SyncClientTest.java",
+        "status": "modified",
+        "worktreeSha256": "0be3457dca7729993530746b9582aa7945bedf98e163e3d68f47e97fbb3d087d",
+        "indexSha256": null
+      }
+    ]
+  },
+  "executionEvidence": [
+    {
+      "command": "javac -d out src/SyncClient.java src/SyncClientTest.java && java -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp out SyncClientTest",
+      "workingDirectory": "/tmp/tmp.FRUplnAFPx/a",
+      "exitCode": 0,
+      "testIds": [
+        "SyncClientTest#transfersQueuedChunks",
+        "SyncClientTest#cancelStopsPendingTransfer"
+      ],
+      "testsRun": 2,
+      "testsPassed": 2,
+      "testsFailed": 0,
+      "testsSkipped": 0,
+      "outputTail": "PASS SyncClientTest#transfersQueuedChunks\nPASS SyncClientTest#cancelStopsPendingTransfer\nTests run: 2, Failures: 0, Errors: 0, Skipped: 0"
+    }
+  ],
+  "decisions": [
+    {
+      "approach": "check cancel only between retries",
+      "outcome": "rejected",
+      "evidence": "regression test still failed"
+    }
+  ],
+  "hypotheses": [
+    {
+      "statement": "cancel must clear the pending queue, not only set a flag",
+      "status": "unverified"
+    }
+  ],
+  "stopReason": "switching assistants",
+  "nextStep": "verify, rerun regression test, then commit",
+  "verificationScope": [
+    "src/SyncClient.java",
+    "src/SyncClientTest.java"
+  ]
+}
