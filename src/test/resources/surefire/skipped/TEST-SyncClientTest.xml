@@ -1,0 +1,1 @@
+<testsuite tests="2" skipped="1"><testcase classname="SyncClientTest" name="cancelStopsPendingTransfer"><skipped message="disabled"/></testcase><testcase classname="SyncClientTest" name="transfersQueuedChunks"/></testsuite>
