@@ -1,0 +1,137 @@
+package handoff;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.*;
+
+/**
+ * Corrected verifier. The key fix over the original: it takes a FRESH
+ * inventory of the receiving workspace and compares the two inventories, so
+ * changes outside the originally recorded set (a previously clean tracked
+ * file edited, a new untracked test) are detected instead of approved.
+ *
+ * Outcomes: MATCH (checked state identical), DRIFT_DETECTED (differences,
+ * each tagged INVALIDATING or REVIEW), INDETERMINATE (could not check --
+ * git failure, workspace changed mid-verification; never silently MATCH).
+ * Branch policy: a branch change with identical HEAD and inventory is REVIEW
+ * drift, not invalidating; HEAD change is invalidating.
+ */
+public final class CheckpointVerifier {
+
+    public static VerificationResult verify(Path repo, Checkpoint cp) {
+        return verify(repo, cp, null, () -> {});
+    }
+
+    static VerificationResult verify(Path repo, Checkpoint cp, String excludeRel, Runnable afterFirstInventory) {
+        List<String> checked = new ArrayList<>(List.of(
+                "repository identity (origin remote URL, when present)",
+                "HEAD commit", "branch (null = detached)",
+                "fresh working-tree inventory via git status --porcelain=v1 -z --untracked-files=all",
+                "SHA-256 of worktree bytes and staged (index) bytes for every inventoried path"));
+        if (!cp.verificationScope().isEmpty())
+            checked.add("verificationScope path prefixes: " + cp.verificationScope());
+        List<String> unverified = new ArrayList<>(List.of(
+                "ignored files (not reported by git status; out of scope unless un-ignored)",
+                "environment variables, runtime/tool versions, external service state",
+                "hypotheses and decisions (interpretation, not observation)",
+                "checkpoint authenticity (a hash match proves byte equality, not authorship)",
+                "submodule contents (path recorded, contents not hashed)"));
+
+        RepositoryState now;
+        try {
+            now = Git.observe(repo, excludeRel);
+        } catch (Exception e) {
+            return new VerificationResult(VerificationStatus.INDETERMINATE,
+                    List.of("INVALIDATING: could not observe receiving workspace: " + e.getMessage()),
+                    checked, unverified);
+        }
+        afterFirstInventory.run(); // test hook: simulate concurrent modification
+        try {
+            RepositoryState again = Git.observe(repo, excludeRel);
+            if (!again.equals(now))
+                return new VerificationResult(VerificationStatus.INDETERMINATE,
+                        List.of("INVALIDATING: workspace changed during verification; re-run verify"),
+                        checked, unverified);
+        } catch (Exception e) {
+            return new VerificationResult(VerificationStatus.INDETERMINATE,
+                    List.of("INVALIDATING: workspace became unreadable during verification: " + e.getMessage()),
+                    checked, unverified);
+        }
+
+        RepositoryState was = cp.repository();
+        List<String> reasons = new ArrayList<>();
+        boolean wasIdentified = !was.repositoryId().startsWith("unidentified:");
+        boolean nowIdentified = !now.repositoryId().startsWith("unidentified:");
+        if (wasIdentified && nowIdentified && !was.repositoryId().equals(now.repositoryId()))
+            reasons.add("INVALIDATING: repository mismatch: checkpoint=" + was.repositoryId()
+                    + " current=" + now.repositoryId());
+        if (!wasIdentified || !nowIdentified)
+            unverified.add("repository identity (no origin remote on one side; HEAD/inventory still compared)");
+        if (!was.head().equals(now.head()))
+            reasons.add("INVALIDATING: HEAD moved: checkpoint=" + was.head() + " current=" + now.head());
+        if (!Objects.equals(was.branch(), now.branch()))
+            reasons.add("REVIEW: branch changed: checkpoint=" + was.branch() + " current=" + now.branch()
+                    + " (same-HEAD branch switch does not by itself invalidate evidence)");
+
+        Map<String, FileFingerprint> wasByPath = byPath(was.files());
+        Map<String, FileFingerprint> nowByPath = byPath(now.files());
+        for (FileFingerprint f : was.files()) {
+            FileFingerprint cur = nowByPath.get(f.path());
+            String sev = severity(cp, f.path());
+            if (cur == null) {
+                // Recorded as changed then, absent from inventory now: restored
+                // to committed state, or deleted-and-committed, etc.
+                reasons.add(sev + ": recorded file no longer differs from HEAD (restored or removed): "
+                        + f.path() + " was " + f.status());
+            } else if (!f.equals(cur)) {
+                reasons.add(sev + ": recorded file changed since checkpoint: " + f.path()
+                        + " was " + describe(f) + " now " + describe(cur));
+            }
+        }
+        for (FileFingerprint f : now.files()) {
+            if (!wasByPath.containsKey(f.path())) {
+                // The original verifier's blind spot: anything outside the
+                // recorded set. Now always reported.
+                String kind = f.status().equals("untracked") ? "new untracked file"
+                        : f.status().equals("renamed") ? "renamed/new path in inventory"
+                        : "newly changed tracked file";
+                reasons.add(severity(cp, f.path()) + ": " + kind + ": " + f.path() + " (" + f.status() + ")");
+            }
+        }
+        VerificationStatus status = reasons.isEmpty()
+                ? VerificationStatus.MATCH : VerificationStatus.DRIFT_DETECTED;
+        return new VerificationResult(status, reasons, checked, unverified);
+    }
+
+    /** Inside verificationScope (or no scope declared) => INVALIDATING.
+     *  Outside a declared scope => REVIEW: detected, but may not invalidate
+     *  the prior evidence. Detection is never suppressed either way. */
+    private static String severity(Checkpoint cp, String path) {
+        if (cp.verificationScope().isEmpty()) return "INVALIDATING";
+        for (String prefix : cp.verificationScope())
+            if (path.equals(prefix) || path.startsWith(prefix.endsWith("/") ? prefix : prefix + "/")
+                    || path.startsWith(prefix)) return "INVALIDATING";
+        return "REVIEW";
+    }
+
+    private static Map<String, FileFingerprint> byPath(List<FileFingerprint> files) {
+        Map<String, FileFingerprint> m = new LinkedHashMap<>();
+        for (FileFingerprint f : files) m.put(f.path(), f);
+        return m;
+    }
+    private static String describe(FileFingerprint f) {
+        return f.status() + "/wt=" + shortHash(f.worktreeSha256()) + "/idx=" + shortHash(f.indexSha256());
+    }
+    private static String shortHash(String h) { return h == null ? "null" : h.substring(0, Math.min(8, h.length())); }
+
+    /**
+     * Test-evidence check: a green exit code is not proof the intended test
+     * ran (the article's opening: one workspace ran 2 tests, the other 1,
+     * both green). Verified only if the named test is in testIds, at least
+     * one test ran, none failed, and the exit code was 0.
+     */
+    public static boolean testEvidenceVerified(ExecutionEvidence ev, String requiredTestId) {
+        return ev.exitCode() == 0 && ev.testsRun() >= 1 && ev.testsFailed() == 0
+                && ev.testIds().contains(requiredTestId);
+    }
+}
