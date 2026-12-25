@@ -1,3 +1,115 @@
+# Verified Handoff
+
+Verify AI coding handoffs before resuming work.
+
+Same repository and same commit do not always mean the same workspace. One AI session may leave uncommitted code and test evidence in one directory, while the next session starts in another directory where that code and test do not exist. This project captures a checkpoint of the first workspace and lets the receiving assistant verify its own workspace before trusting the summary.
+
+## Install
+
+Requirements: Java 21 or newer and Git on your PATH.
+
+```sh
+git clone https://github.com/rahulJava/verified-handoff.git
+cd verified-handoff
+./build.sh
+```
+
+Create a short command alias:
+
+```sh
+alias checkpoint='java -cp /path/to/verified-handoff/out handoff.CheckpointCli'
+```
+
+Replace `/path/to/verified-handoff` with the directory where you cloned this repository.
+
+## Install the skill
+
+Copy the skill into your project or your assistant skill directory:
+
+```sh
+mkdir -p skills/verified-handoff
+cp /path/to/verified-handoff/skills/verified-handoff/SKILL.md skills/verified-handoff/SKILL.md
+```
+
+Then add a standing instruction to your project `AGENTS.md`:
+
+```md
+Before resuming work from another AI session, follow skills/verified-handoff/SKILL.md.
+Run checkpoint discovery first. Do not edit code until verification returns MATCH
+or the developer explicitly chooses how to handle drift.
+```
+
+A skill file alone does nothing. Your assistant needs a session-start hook, an `AGENTS.md` instruction, or a developer instruction to run it.
+
+## Quick start
+
+### 1. Capture before stopping
+
+Run this in the workspace where the work currently exists. If you do not pass `--task-id`, the current branch name becomes the task identity.
+
+```sh
+checkpoint capture --repo . \
+  --goal "cancel stops pending transfer" \
+  --criteria "SyncClientTest#cancelStopsPendingTransfer passes" \
+  --decision "check cancel only between retries|rejected|regression test still failed" \
+  --next-step "verify, rerun the named test, then commit"
+```
+
+Checkpoints are stored outside the repository at `~/.ai-checkpoints/<task-id>.json`, or under `$AI_CHECKPOINT_HOME` when that environment variable is set. They are not committed or pushed.
+
+### 2. Discover in the receiving workspace
+
+Run this once when the next session starts, before the first edit:
+
+```sh
+checkpoint discover --repo .
+```
+
+Discovery reads the current repository and branch, then looks for matching checkpoints. One exact match is shown for confirmation. Several matches are listed for the developer to choose. Checkpoints from other branches are shown as warnings and are never applied silently.
+
+### 3. Verify before resuming
+
+```sh
+checkpoint verify --repo . --task-id <task-id> \
+  --require-test "SyncClientTest#cancelStopsPendingTransfer"
+```
+
+Outcomes:
+
+- `MATCH`: the workspace matches the checkpoint. Rerun the named test, then resume.
+- `DRIFT_DETECTED`: stop. The output names the differences. Do not trust the old summary.
+- `INDETERMINATE`: stop. The checkpoint or workspace could not be checked reliably.
+
+Exit codes are `0` for MATCH, `2` for DRIFT_DETECTED or unverified required test evidence, and `3` for INDETERMINATE or error.
+
+### 4. Discard an old checkpoint
+
+```sh
+checkpoint discard --task-id <task-id>
+```
+
+Discard archives the checkpoint so discovery stops showing it. It does not delete workspace code.
+
+## Important limits
+
+- A checkpoint does not move code. Hashes detect missing work; they cannot reconstruct it. Code still travels by commit, patch, or shared directory.
+- Committing previously uncommitted work changes HEAD. Capture a new checkpoint against the new commit or reconcile explicitly.
+- Ignored files, submodule contents, environment variables, tool versions, and external service state are not verified.
+- Verification is advisory unless your harness or CI enforces the exit code.
+- Branch discovery and discard were added after the original experiment. Treat them as new code paths and test them in your environment before relying on them for enforcement.
+
+## Run the tests and demo
+
+```sh
+./run-tests.sh
+./examples/demo-two-workspaces.sh
+./examples/sync-client/run-tests.sh
+```
+
+The demo creates two workspaces at the same commit. One has the fix and the new test. The other has only the old test. Verification correctly reports drift in the second workspace.
+
+---
+
 # Verified AI coding handoff — companion implementation
 
 Small, self-contained companion for the article *"Same Repository, Different
