@@ -1,0 +1,194 @@
+{
+  "javaVersion": "21.0.13.1",
+  "gitVersion": "git version 2.43.0",
+  "command": "./run-experiment.sh",
+  "partA": [
+    {
+      "scenario": "A1 recorded file modified after checkpoint",
+      "trials": 25,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 25/25, block 0/25",
+      "correctedVerifier": "DRIFT_DETECTED=25",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "A2 recorded file deleted after checkpoint",
+      "trials": 25,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 25/25, block 0/25",
+      "correctedVerifier": "DRIFT_DETECTED=25",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "A3 HEAD moved (new commit) after checkpoint",
+      "trials": 25,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 0/25, block 25/25",
+      "correctedVerifier": "DRIFT_DETECTED=25",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "A4 no change (control)",
+      "trials": 25,
+      "expected": "MATCH",
+      "originalVerifier": "resume 25/25, block 0/25",
+      "correctedVerifier": "MATCH=25",
+      "falseAlarms": 0,
+      "missed": 0
+    }
+  ],
+  "partB": [
+    {
+      "scenario": "B1 no change",
+      "trials": 5,
+      "expected": "MATCH",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "MATCH=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B2 recorded file modified",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B3 recorded file deleted",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B4 HEAD changed",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 0/5, block 5/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B5 previously clean tracked file modified",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B6 new untracked file added",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B7 recorded file restored to committed state",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B8 tracked file renamed (git mv)",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B9 staged content changed, worktree bytes restored",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B10 missing regression test (green run, wrong test)",
+      "trials": 5,
+      "expected": "NOT_VERIFIED",
+      "originalVerifier": "n/a",
+      "correctedVerifier": "NOT_VERIFIED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B11 invalid checkpoint file",
+      "trials": 5,
+      "expected": "INDETERMINATE",
+      "originalVerifier": "n/a",
+      "correctedVerifier": "INDETERMINATE=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B12 git failure (verify in non-repo directory)",
+      "trials": 5,
+      "expected": "INDETERMINATE",
+      "originalVerifier": "n/a",
+      "correctedVerifier": "INDETERMINATE=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B13 legitimately clean checkpoint",
+      "trials": 5,
+      "expected": "MATCH",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "MATCH=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B14 filename with spaces (recorded, unchanged)",
+      "trials": 5,
+      "expected": "MATCH",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "MATCH=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B15 unrelated file changed (outside scope)",
+      "trials": 5,
+      "expected": "DRIFT_DETECTED",
+      "originalVerifier": "resume 5/5, block 0/5",
+      "correctedVerifier": "DRIFT_DETECTED=5",
+      "falseAlarms": 0,
+      "missed": 0
+    },
+    {
+      "scenario": "B16 workspace changed during verification",
+      "trials": 5,
+      "expected": "INDETERMINATE",
+      "originalVerifier": "n/a",
+      "correctedVerifier": "INDETERMINATE=5",
+      "falseAlarms": 0,
+      "missed": 0
+    }
+  ],
+  "partACorrectedStaleCaught": 75,
+  "partACorrectedStaleTotal": 75,
+  "partACorrectedFalseAlarms": 0,
+  "partBExpectedOutcomeTrials": 80,
+  "partBTrials": 80
+}
