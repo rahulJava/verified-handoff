@@ -48,7 +48,7 @@ public final class CheckpointCli {
         Path repo = Path.of(req(o, "repo"));
         String taskId = opt(o, "task-id");
         if (taskId == null) {
-            String branch = Git.observe(repo).branch();
+            String branch = Git.observe(repo, null).branch();
             if (branch == null) throw new IllegalArgumentException(
                     "detached HEAD: pass --task-id explicitly");
             taskId = branch.replaceAll("[^A-Za-z0-9._-]", "-");
@@ -157,7 +157,7 @@ public final class CheckpointCli {
      *  when several candidates fit. */
     private static void discover(Map<String, List<String>> o) throws Exception {
         Path repo = Path.of(req(o, "repo"));
-        RepositoryState now = Git.observe(repo);
+        RepositoryState now = Git.observe(repo, null);
         System.out.println("repository=" + now.repositoryId() + " branch=" + now.branch()
                 + " head=" + now.head());
         List<Checkpoint> exact = new ArrayList<>(), otherBranch = new ArrayList<>();
