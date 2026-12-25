@@ -1,0 +1,31 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check executable scripts
+        run: |
+          for f in build.sh run-tests.sh run-experiment.sh run-skill-tests.sh run-maven-integration.sh install.sh examples/demo-two-workspaces.sh examples/sync-client/run-tests.sh; do
+            test -x "$f" || { echo "$f is not executable"; exit 1; }
+          done
+      - name: Compile and verifier tests
+        run: ./run-tests.sh
+      - name: Skill workflow harness
+        run: ./run-skill-tests.sh
+      - name: Two-workspace demo
+        run: ./examples/demo-two-workspaces.sh
+      - name: Installer smoke test
+        run: |
+          TMP="$(mktemp -d)"
+          HOME="$TMP/home" ./install.sh --prefix "$TMP/prefix" --install-dir "$TMP/share/verified-handoff" --project "$TMP/project"
+          "$TMP/prefix/bin/checkpoint" --version
+      - name: Maven/Surefire integration
+        run: ./run-maven-integration.sh
+      - name: Experiment
+        run: ./run-experiment.sh
