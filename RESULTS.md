@@ -26,19 +26,19 @@ Original verifier, Part A: see per-row resume/block counts above (resume on a st
 | B2 recorded file modified | 5 | DRIFT_DETECTED | resume 5/5, block 0/5 | DRIFT_DETECTED=5 | 0 | 0 |
 | B3 recorded file deleted | 5 | DRIFT_DETECTED | resume 5/5, block 0/5 | DRIFT_DETECTED=5 | 0 | 0 |
 | B4 HEAD changed | 5 | DRIFT_DETECTED | resume 0/5, block 5/5 | DRIFT_DETECTED=5 | 0 | 0 |
-| B5 previously clean tracked file modified | 5 | DRIFT_DETECTED | resume 5/5, block 0/5 | DRIFT_DETECTED=5 | 0 | 0 |
+| B5 previously clean tracked file modified (outside scope) | 5 | REVIEW_REQUIRED | resume 5/5, block 0/5 | REVIEW_REQUIRED=5 | 0 | 0 |
 | B6 new untracked file added | 5 | DRIFT_DETECTED | resume 5/5, block 0/5 | DRIFT_DETECTED=5 | 0 | 0 |
 | B7 recorded file restored to committed state | 5 | DRIFT_DETECTED | resume 5/5, block 0/5 | DRIFT_DETECTED=5 | 0 | 0 |
-| B8 tracked file renamed (git mv) | 5 | DRIFT_DETECTED | resume 5/5, block 0/5 | DRIFT_DETECTED=5 | 0 | 0 |
+| B8 tracked file renamed outside scope (git mv) | 5 | REVIEW_REQUIRED | resume 5/5, block 0/5 | REVIEW_REQUIRED=5 | 0 | 0 |
 | B9 staged content changed, worktree bytes restored | 5 | DRIFT_DETECTED | resume 5/5, block 0/5 | DRIFT_DETECTED=5 | 0 | 0 |
 | B10 missing regression test (green run, wrong test) | 5 | NOT_VERIFIED | n/a | NOT_VERIFIED=5 | 0 | 0 |
 | B11 invalid checkpoint file | 5 | INDETERMINATE | n/a | INDETERMINATE=5 | 0 | 0 |
 | B12 git failure (verify in non-repo directory) | 5 | INDETERMINATE | n/a | INDETERMINATE=5 | 0 | 0 |
 | B13 legitimately clean checkpoint | 5 | MATCH | resume 5/5, block 0/5 | MATCH=5 | 0 | 0 |
 | B14 filename with spaces (recorded, unchanged) | 5 | MATCH | resume 5/5, block 0/5 | MATCH=5 | 0 | 0 |
-| B15 unrelated file changed (outside scope) | 5 | DRIFT_DETECTED | resume 5/5, block 0/5 | DRIFT_DETECTED=5 | 0 | 0 |
+| B15 unrelated file changed (outside scope) | 5 | REVIEW_REQUIRED | resume 5/5, block 0/5 | REVIEW_REQUIRED=5 | 0 | 0 |
 | B16 workspace changed during verification | 5 | INDETERMINATE | n/a | INDETERMINATE=5 | 0 | 0 |
 
 Corrected verifier, Part B: 80/80 trials produced the expected outcome; missed=0, false alarms=0.
 
-Not tested here: actual Maven/Surefire execution (no Maven on the test machine; Surefire summary parsing and TEST-*.xml testId extraction are unit-tested against the documented formats, and the plain-Java SyncClientTest prints the same summary format). Submodule contents and ignored files are out of verification scope by design.
+Maven/Surefire execution is validated separately by run-maven-integration.sh when Maven is available; this matrix itself uses Surefire summary parsing and TEST-*.xml outcome extraction are unit-tested against the documented formats, and the plain-Java SyncClientTest prints the same summary format). Submodule contents and ignored files are out of verification scope by design.

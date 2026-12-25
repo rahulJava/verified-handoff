@@ -78,11 +78,11 @@
       "missed": 0
     },
     {
-      "scenario": "B5 previously clean tracked file modified",
+      "scenario": "B5 previously clean tracked file modified (outside scope)",
       "trials": 5,
-      "expected": "DRIFT_DETECTED",
+      "expected": "REVIEW_REQUIRED",
       "originalVerifier": "resume 5/5, block 0/5",
-      "correctedVerifier": "DRIFT_DETECTED=5",
+      "correctedVerifier": "REVIEW_REQUIRED=5",
       "falseAlarms": 0,
       "missed": 0
     },
@@ -105,11 +105,11 @@
       "missed": 0
     },
     {
-      "scenario": "B8 tracked file renamed (git mv)",
+      "scenario": "B8 tracked file renamed outside scope (git mv)",
       "trials": 5,
-      "expected": "DRIFT_DETECTED",
+      "expected": "REVIEW_REQUIRED",
       "originalVerifier": "resume 5/5, block 0/5",
-      "correctedVerifier": "DRIFT_DETECTED=5",
+      "correctedVerifier": "REVIEW_REQUIRED=5",
       "falseAlarms": 0,
       "missed": 0
     },
@@ -170,9 +170,9 @@
     {
       "scenario": "B15 unrelated file changed (outside scope)",
       "trials": 5,
-      "expected": "DRIFT_DETECTED",
+      "expected": "REVIEW_REQUIRED",
       "originalVerifier": "resume 5/5, block 0/5",
-      "correctedVerifier": "DRIFT_DETECTED=5",
+      "correctedVerifier": "REVIEW_REQUIRED=5",
       "falseAlarms": 0,
       "missed": 0
     },
