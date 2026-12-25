@@ -53,6 +53,10 @@ public final class SyncClientTest {
         // Surefire-style summary line, so the checkpoint collector's parser
         // exercises the same format a Maven run produces.
         System.out.printf("Tests run: %d, Failures: %d, Errors: 0, Skipped: 0%n", run, failed);
+        if (run == 0) {
+            System.err.println("unknown test selector: " + only);
+            System.exit(2);
+        }
         if (failed > 0) System.exit(1);
     }
 }
