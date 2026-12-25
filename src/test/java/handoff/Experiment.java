@@ -147,7 +147,7 @@ public final class Experiment {
             return new Object[]{CheckpointVerifier.verify(r, cp).status().name(),
                     OriginalBuggyVerifier.verify(r, orig).resume()};
         });
-        scenario(rowsB, "B5 previously clean tracked file modified", 5, "DRIFT_DETECTED", i -> {
+        scenario(rowsB, "B5 previously clean tracked file modified (outside scope)", 5, "REVIEW_REQUIRED", i -> {
             Path r = baseRepo(140 + i);
             var orig = OriginalBuggyVerifier.capture(r); Checkpoint cp = capture(r);
             Files.writeString(r.resolve("RetryPolicy.java"), "class RetryPolicy { /* edit " + i + " */ }\n");
@@ -168,7 +168,7 @@ public final class Experiment {
             return new Object[]{CheckpointVerifier.verify(r, cp).status().name(),
                     OriginalBuggyVerifier.verify(r, orig).resume()};
         });
-        scenario(rowsB, "B8 tracked file renamed (git mv)", 5, "DRIFT_DETECTED", i -> {
+        scenario(rowsB, "B8 tracked file renamed outside scope (git mv)", 5, "REVIEW_REQUIRED", i -> {
             Path r = baseRepo(170 + i);
             var orig = OriginalBuggyVerifier.capture(r); Checkpoint cp = capture(r);
             sh(r, "git", "mv", "RetryPolicy.java", "RetryPolicyRenamed" + i + ".java");
@@ -223,7 +223,7 @@ public final class Experiment {
             return new Object[]{CheckpointVerifier.verify(r, cp).status().name(),
                     OriginalBuggyVerifier.verify(r, orig).resume()};
         });
-        scenario(rowsB, "B15 unrelated file changed (outside scope)", 5, "DRIFT_DETECTED", i -> {
+        scenario(rowsB, "B15 unrelated file changed (outside scope)", 5, "REVIEW_REQUIRED", i -> {
             Path r = baseRepo(230 + i);
             var orig = OriginalBuggyVerifier.capture(r); Checkpoint cp = capture(r);
             Files.writeString(r.resolve("README.md"), "# edited readme " + i + "\n");
@@ -243,6 +243,9 @@ public final class Experiment {
         });
 
         writeResults(outDir);
+        int bad=rowsA.stream().mapToInt(r->r.falseAlarms()+r.missed()).sum()
+               +rowsB.stream().mapToInt(r->r.falseAlarms()+r.missed()).sum();
+        if(bad>0) throw new AssertionError("experiment mismatches: "+bad);
     }
 
     static void writeResults(Path outDir) throws Exception {
@@ -284,8 +287,8 @@ public final class Experiment {
         md.append("\nCorrected verifier, Part B: ").append(bTrials - bMissed - bFalse)
           .append("/").append(bTrials).append(" trials produced the expected outcome; missed=")
           .append(bMissed).append(", false alarms=").append(bFalse).append(".\n");
-        md.append("\nNot tested here: actual Maven/Surefire execution (no Maven on the test machine; ")
-          .append("Surefire summary parsing and TEST-*.xml testId extraction are unit-tested against ")
+        md.append("\nMaven/Surefire execution is validated separately by run-maven-integration.sh when Maven is available; this matrix itself uses ")
+          .append("Surefire summary parsing and TEST-*.xml outcome extraction are unit-tested against ")
           .append("the documented formats, and the plain-Java SyncClientTest prints the same summary ")
           .append("format). Submodule contents and ignored files are out of verification scope by design.\n");
         Files.writeString(outDir.resolve("RESULTS.md"), md.toString());

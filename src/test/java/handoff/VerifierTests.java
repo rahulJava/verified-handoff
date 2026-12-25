@@ -57,9 +57,9 @@ public final class VerifierTests {
         // The original blind spot: previously clean tracked file edited.
         Files.writeString(r.resolve("RetryPolicy.java"), "class RetryPolicy { /* edit */ }\n");
         VerificationResult drift = CheckpointVerifier.verify(r, cp);
-        check(drift.status() == VerificationStatus.DRIFT_DETECTED
+        check(drift.status() == VerificationStatus.REVIEW_REQUIRED
                 && drift.reasons().toString().contains("RetryPolicy.java"),
-                "newly modified clean tracked file detected");
+                "newly modified clean tracked file outside scope is REVIEW_REQUIRED");
         check(drift.reasons().toString().contains("REVIEW"),
                 "out-of-scope change is REVIEW, not silently dropped");
         sh(r, "git", "checkout", "--", "RetryPolicy.java");
@@ -108,8 +108,8 @@ public final class VerifierTests {
                 "exit 0 + 1 unrelated test does NOT verify the regression test");
         var evOk = new ExecutionEvidence("./mvnw -Dtest=SyncClientTest#cancelStopsPendingTransfer test",
                 ".", 0, List.of("SyncClientTest#cancelStopsPendingTransfer"), 1, 1, 0, 0, "Tests run: 1");
-        check(CheckpointVerifier.testEvidenceVerified(evOk, "SyncClientTest#cancelStopsPendingTransfer"),
-                "named test present, run and passed verifies");
+        check(!CheckpointVerifier.testEvidenceVerified(evOk, "SyncClientTest#cancelStopsPendingTransfer"),
+                "manually declared test ID without parsed outcome does NOT verify");
 
         // Symlink hashed by target, not followed.
         Path r4 = repo();
@@ -119,8 +119,113 @@ public final class VerifierTests {
                 && f.worktreeSha256() != null), "untracked symlink recorded by target hash");
         Files.delete(r4.resolve("link.java"));
         Files.createSymbolicLink(r4.resolve("link.java"), Path.of("RetryPolicy.java"));
-        check(CheckpointVerifier.verify(r4, cp4).status() == VerificationStatus.DRIFT_DETECTED,
+        check(CheckpointVerifier.verify(r4, cp4).status() == VerificationStatus.REVIEW_REQUIRED,
                 "symlink retarget detected");
+
+
+        // ---- Named-test evidence: explicit outcomes only ----
+        java.util.function.Function<List<TestOutcome>,ExecutionEvidence> evOf=outs->
+            new ExecutionEvidence("exec-1","cmd",".","2026-01-01T00:00:00Z","2026-01-01T00:00:01Z",0,
+                List.of("SyncClientTest#cancelStopsPendingTransfer"),outs,
+                (int)outs.stream().filter(o->o.status()!=TestOutcomeStatus.SKIPPED).count(),
+                (int)outs.stream().filter(o->o.status()==TestOutcomeStatus.PASSED).count(),
+                (int)outs.stream().filter(o->o.status()==TestOutcomeStatus.FAILED).count(),
+                (int)outs.stream().filter(o->o.status()==TestOutcomeStatus.SKIPPED).count(),
+                (int)outs.stream().filter(o->o.status()==TestOutcomeStatus.ERROR).count(),
+                "COMPLETE",List.of(),"");
+        String req="SyncClientTest#cancelStopsPendingTransfer";
+        check(CheckpointVerifier.testEvidenceVerified(evOf.apply(List.of(
+            new TestOutcome(req,TestOutcomeStatus.PASSED,"surefire"))),req),
+            "explicit PASSED outcome verifies required test");
+        check(!CheckpointVerifier.testEvidenceVerified(evOf.apply(List.of(
+            new TestOutcome(req,TestOutcomeStatus.SKIPPED,"surefire"),
+            new TestOutcome("SyncClientTest#transfersQueuedChunks",TestOutcomeStatus.PASSED,"surefire"))),req),
+            "required test skipped while unrelated passes does NOT verify");
+        check(!CheckpointVerifier.testEvidenceVerified(evOf.apply(List.of(
+            new TestOutcome("SyncClientTest#transfersQueuedChunks",TestOutcomeStatus.PASSED,"surefire"))),req),
+            "required test absent does NOT verify");
+        check(!CheckpointVerifier.testEvidenceVerified(evOf.apply(List.of(
+            new TestOutcome(req,TestOutcomeStatus.FAILED,"surefire"))),req),
+            "required test failed does NOT verify");
+        check(!CheckpointVerifier.testEvidenceVerified(evOf.apply(List.of(
+            new TestOutcome(req,TestOutcomeStatus.ERROR,"surefire"))),req),
+            "required test errored does NOT verify");
+        check(!CheckpointVerifier.testEvidenceVerified(evOf.apply(List.of(
+            new TestOutcome(req,TestOutcomeStatus.UNKNOWN,"surefire"))),req),
+            "required test unknown outcome does NOT verify");
+        check(CheckpointVerifier.testEvidenceProblem(null,req).contains("missing"),
+            "missing execution evidence is explicit");
+        var zero=new ExecutionEvidence("e","cmd",".",null,null,0,List.of(req),List.of(),0,0,0,0,0,"INCOMPLETE",List.of(),"Tests run: 0");
+        check(!CheckpointVerifier.testEvidenceVerified(zero,req),"zero-test unknown selector does NOT verify");
+
+        // Surefire fixtures: attribute order, skipped, failed, malformed, multiple, XXE.
+        Path fx=Path.of("src/test/resources/surefire");
+        var parsed=SurefireReports.parseFiles(Path.of("."),List.of(fx.resolve("passed/TEST-SyncClientTest.xml")));
+        check(parsed.status().equals("COMPLETE")&&parsed.outcomes().size()==2
+            &&parsed.outcomes().get(0).status()==TestOutcomeStatus.PASSED
+            &&parsed.outcomes().get(1).status()==TestOutcomeStatus.SKIPPED,
+            "Surefire fixture parses passed+skipped with either attribute order");
+        check(SurefireReports.parseFiles(Path.of("."),List.of(fx.resolve("skipped/TEST-SyncClientTest.xml")))
+            .outcomes().get(0).status()==TestOutcomeStatus.SKIPPED,"Surefire skipped fixture");
+        check(SurefireReports.parseFiles(Path.of("."),List.of(fx.resolve("failed/TEST-SyncClientTest.xml")))
+            .outcomes().get(0).status()==TestOutcomeStatus.FAILED,"Surefire failed fixture");
+        check(SurefireReports.parseFiles(Path.of("."),List.of(fx.resolve("malformed/TEST-Bad.xml")))
+            .status().equals("MALFORMED"),"malformed Surefire XML is MALFORMED, not passed");
+        var multi=SurefireReports.parseFiles(Path.of("."),List.of(
+            fx.resolve("multiple/TEST-A.xml"),fx.resolve("multiple/TEST-B.xml")));
+        check(multi.outcomes().size()==2&&multi.outcomes().get(1).status()==TestOutcomeStatus.ERROR,
+            "multiple Surefire report files parsed");
+        check(SurefireReports.parseFiles(Path.of("."),List.of(fx.resolve("xxe/TEST-Xxe.xml")))
+            .status().equals("MALFORMED"),"Surefire XXE/DOCTYPE rejected");
+
+        // Collector: plain PASS lines, stale reports excluded, malformed fresh report.
+        Path rc=repo();
+        var plain=CheckpointCollector.runAndRecord(rc,
+            "printf 'PASS SyncClientTest#cancelStopsPendingTransfer\\nTests run: 1, Failures: 0, Errors: 0, Skipped: 0\\n'",
+            List.of(req));
+        check(CheckpointVerifier.testEvidenceVerified(plain,req),"collector parses plain PASS outcome");
+        Files.createDirectories(rc.resolve("target/surefire-reports"));
+        Files.copy(fx.resolve("passed/TEST-SyncClientTest.xml"),rc.resolve("target/surefire-reports/TEST-SyncClientTest.xml"));
+        var stale=CheckpointCollector.runAndRecord(rc,"true",List.of(req));
+        check(stale.testOutcomes().isEmpty()&&!CheckpointVerifier.testEvidenceVerified(stale,req),
+            "stale Surefire report from previous run excluded");
+        var malformedRun=CheckpointCollector.runAndRecord(rc,
+            "printf '<testsuite><testcase' > target/surefire-reports/TEST-SyncClientTest.xml; printf 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0\\n'",
+            List.of(req));
+        check(malformedRun.evidenceStatus().equals("MALFORMED")
+            &&!CheckpointVerifier.testEvidenceVerified(malformedRun,req),
+            "fresh malformed Surefire report blocks verification");
+        var unknownSel=CheckpointCollector.runAndRecord(rc,
+            "printf 'Tests run: 0, Failures: 0, Errors: 0, Skipped: 0\\n'",List.of(req));
+        check(unknownSel.evidenceStatus().equals("INCOMPLETE"),"collector zero-test run is INCOMPLETE");
+
+        // Scope boundary: src must not match src-backup; README review-only.
+        Path rs=repo(); Files.createDirectories(rs.resolve("src")); Files.createDirectories(rs.resolve("src-backup"));
+        Files.writeString(rs.resolve("src/A.java"),"class A{}\n"); Files.writeString(rs.resolve("src-backup/B.java"),"class B{}\n");
+        Files.writeString(rs.resolve("README.md"),"hi\n"); sh(rs,"git","add","."); sh(rs,"git","commit","-qm","dirs");
+        Checkpoint scoped=CheckpointCollector.capture(rs,"scoped","g",List.of(),List.of(),List.of(),List.of(),null,null,List.of("src"),null);
+        Files.writeString(rs.resolve("src-backup/B.java"),"class B{int x;}\n");
+        check(CheckpointVerifier.verify(rs,scoped).status()==VerificationStatus.REVIEW_REQUIRED,
+            "scope src does not match src-backup");
+        Files.writeString(rs.resolve("src/A.java"),"class A{int x;}\n");
+        check(CheckpointVerifier.verify(rs,scoped).status()==VerificationStatus.DRIFT_DETECTED,
+            "in-scope src change is invalidating drift");
+        sh(rs,"git","checkout","--","src/A.java","src-backup/B.java");
+        Files.writeString(rs.resolve("README.md"),"changed\n");
+        check(CheckpointVerifier.verify(rs,scoped).status()==VerificationStatus.REVIEW_REQUIRED,
+            "README outside scope is REVIEW_REQUIRED");
+
+        // Invalid schema / missing checkpoint / changed during verification.
+        Path badCp=Files.createTempFile("bad-schema",".json"); Files.writeString(badCp,"{\"schemaVersion\":99}");
+        check(CheckpointCli.verifyFile(rs,badCp).status()==VerificationStatus.INDETERMINATE,
+            "invalid checkpoint schema is INDETERMINATE");
+        check(CheckpointCli.verifyFile(rs,rs.resolve("nope.json")).status()==VerificationStatus.INDETERMINATE,
+            "missing checkpoint is INDETERMINATE");
+        Checkpoint during=CheckpointCollector.capture(rs,"during","g",List.of(),List.of(),List.of(),List.of(),null,null,List.of(),null);
+        var duringResult=CheckpointVerifier.verify(rs,during,null,()->{
+            try{Files.writeString(rs.resolve("README.md"),"concurrent\n");}catch(Exception e){throw new RuntimeException(e);}});
+        check(duringResult.status()==VerificationStatus.INDETERMINATE,
+            "workspace modification during verification is INDETERMINATE");
 
         System.out.println("VerifierTests: all " + checks + " checks passed");
     }
