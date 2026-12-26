@@ -103,7 +103,7 @@ Default storage is `~/.ai-checkpoints/<repository-storage-id>/<task-file>.json`,
 | `REVIEW_REQUIRED` | 4 | Only review-only differences outside declared scope; human review required, CI may allow or block |
 | Required test not verified | 5 | Workspace matched/review-only, but historical or fresh named-test proof failed |
 
-Scope matching respects directory boundaries: scope `src` matches `src/A.java`, not `src-backup/B.java`. A changed README outside scope is review-only; a changed in-scope source file is invalidating. Named-test proof requires an explicit `PASSED` outcome from parsed stdout or fresh Surefire reports tied to that command execution. Skipped, absent, failed, errored, unknown, malformed, stale-report, manually declared, and zero-test evidence never verify.
+Scope matching respects directory boundaries: scope `src` matches `src/A.java`, not `src-backup/B.java`. A changed README outside scope is review-only; a changed in-scope source file is invalidating. Named-test proof requires an explicit `PASSED` outcome from parsed stdout or fresh Surefire reports tied to that command execution. Skipped, absent, failed, errored, unknown, malformed, stale-report, manually declared, zero-test, partial-ID, and internally inconsistent evidence never verify. The original runner/Surefire summary totals are preserved separately from observed outcome counts and must agree with them.
 
 ## 10. Running tests
 
@@ -114,7 +114,7 @@ Scope matching respects directory boundaries: scope `src` matches `src/A.java`, 
 ./run-maven-integration.sh
 ```
 
-Current local results: verifier regression tests **42/42**, skill workflow harness **25/25**, two-workspace demo passes with drift in workspace B and match plus historical/fresh test verification in workspace A. Maven integration requires `mvn` and network on first run; it was attempted locally on 2026-12-25 but Maven Central plugin download failed with an SSL error in this environment, so a real Maven/Surefire execution remains untested locally and is exercised by GitHub Actions.
+Current local results: verifier regression tests **49/49**, skill workflow harness **25/25**, two-workspace demo passes with drift in workspace B and match plus historical/fresh test verification in workspace A. Maven integration requires `mvn` and network on first run; it was attempted locally on 2026-12-25 but Maven Central plugin download failed with an SSL error in this environment, so a real Maven/Surefire execution remains untested locally and is exercised by GitHub Actions.
 
 ## 11. Reproducing experiments
 
