@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "checkpointId": "881df00a-d369-45cd-b5eb-12af96d6ba6b",
+  "checkpointId": "82222640-3f68-4d72-9495-a602cbb2553d",
   "taskId": "cancel-fix",
-  "capturedAt": "2026-12-25T23:44:44.030696576Z",
+  "capturedAt": "2026-12-26T00:01:55.285120850Z",
   "goal": "cancel stops pending transfer",
   "completionCriteria": [
     "SyncClientTest#cancelStopsPendingTransfer passes"
@@ -29,23 +29,23 @@
   },
   "executionEvidence": [
     {
-      "executionId": "cff5db34-56e8-45f3-a3b3-18ca21c07ab0",
+      "executionId": "eeaef890-b277-45c3-a4c0-f859f998d371",
       "command": "javac -d out src/SyncClient.java src/SyncClientTest.java && java -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp out SyncClientTest",
-      "workingDirectory": "/tmp/tmp.hCEWYCekc9/a",
-      "startedAt": "2026-12-25T23:44:43.149667493Z",
-      "finishedAt": "2026-12-25T23:44:43.899908395Z",
+      "workingDirectory": "/tmp/tmp.EVCb5w4Rcs/a",
+      "startedAt": "2026-12-26T00:01:54.442144538Z",
+      "finishedAt": "2026-12-26T00:01:55.148527366Z",
       "exitCode": 0,
       "declaredTestIds": [],
       "testOutcomes": [
         {
           "testId": "SyncClientTest#transfersQueuedChunks",
           "status": "PASSED",
-          "source": "stdout:cff5db34-56e8-45f3-a3b3-18ca21c07ab0"
+          "source": "stdout:eeaef890-b277-45c3-a4c0-f859f998d371"
         },
         {
           "testId": "SyncClientTest#cancelStopsPendingTransfer",
           "status": "PASSED",
-          "source": "stdout:cff5db34-56e8-45f3-a3b3-18ca21c07ab0"
+          "source": "stdout:eeaef890-b277-45c3-a4c0-f859f998d371"
         }
       ],
       "testIds": [
@@ -57,6 +57,10 @@
       "testsFailed": 0,
       "testsSkipped": 0,
       "testsErrored": 0,
+      "reportedTestsRun": 2,
+      "reportedTestsFailed": 0,
+      "reportedTestsErrored": 0,
+      "reportedTestsSkipped": 0,
       "evidenceStatus": "COMPLETE",
       "reportFiles": [],
       "outputTail": "PASS SyncClientTest#transfersQueuedChunks\nPASS SyncClientTest#cancelStopsPendingTransfer\nTests run: 2, Failures: 0, Errors: 0, Skipped: 0"
