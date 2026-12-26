@@ -177,13 +177,21 @@ record ExecutionEvidence(String executionId, String command, String workingDirec
                          String startedAt, String finishedAt, int exitCode,
                          List<String> declaredTestIds, List<TestOutcome> testOutcomes,
                          int testsRun, int testsPassed, int testsFailed, int testsSkipped,
-                         int testsErrored, String evidenceStatus, List<String> reportFiles,
-                         String outputTail) {
+                         int testsErrored, int reportedTestsRun, int reportedTestsFailed,
+                         int reportedTestsErrored, int reportedTestsSkipped,
+                         String evidenceStatus, List<String> reportFiles, String outputTail) {
     // Compatibility constructor for old tests/callers: supplied IDs are declared, not outcomes.
     ExecutionEvidence(String command,String workingDirectory,int exitCode,List<String> testIds,
                       int testsRun,int testsPassed,int testsFailed,int testsSkipped,String outputTail){
       this("legacy-unbound",command,workingDirectory,null,null,exitCode,testIds,List.of(),
-           testsRun,testsPassed,testsFailed,testsSkipped,0,"INCOMPLETE",List.of(),outputTail);
+           testsRun,testsPassed,testsFailed,testsSkipped,0,-1,-1,-1,-1,"INCOMPLETE",List.of(),outputTail);
+    }
+    ExecutionEvidence(String executionId,String command,String workingDirectory,String startedAt,String finishedAt,
+                      int exitCode,List<String> declaredTestIds,List<TestOutcome> testOutcomes,int testsRun,
+                      int testsPassed,int testsFailed,int testsSkipped,int testsErrored,String evidenceStatus,
+                      List<String> reportFiles,String outputTail){
+      this(executionId,command,workingDirectory,startedAt,finishedAt,exitCode,declaredTestIds,testOutcomes,
+           testsRun,testsPassed,testsFailed,testsSkipped,testsErrored,-1,-1,-1,-1,evidenceStatus,reportFiles,outputTail);
     }
     List<String> testIds(){return testOutcomes.stream().map(TestOutcome::testId).toList();}
     Map<String, Object> toJsonMap() {
@@ -196,6 +204,10 @@ record ExecutionEvidence(String executionId, String command, String workingDirec
         m.put("testIds", testIds());
         m.put("testsRun", testsRun); m.put("testsPassed", testsPassed);
         m.put("testsFailed", testsFailed); m.put("testsSkipped", testsSkipped); m.put("testsErrored",testsErrored);
+        // Original runner/report summary, preserved separately from observed
+        // outcome counts above; -1 means that summary field was not reported.
+        m.put("reportedTestsRun",reportedTestsRun); m.put("reportedTestsFailed",reportedTestsFailed);
+        m.put("reportedTestsErrored",reportedTestsErrored); m.put("reportedTestsSkipped",reportedTestsSkipped);
         m.put("evidenceStatus",evidenceStatus); m.put("reportFiles",new ArrayList<>(reportFiles));
         m.put("outputTail", outputTail);
         return m;
@@ -214,6 +226,10 @@ record ExecutionEvidence(String executionId, String command, String workingDirec
             Checkpoint.reqInt(m, "testsRun"), Checkpoint.reqInt(m, "testsPassed"),
             Checkpoint.reqInt(m, "testsFailed"), Checkpoint.reqInt(m, "testsSkipped"),
             m.containsKey("testsErrored")?Checkpoint.reqInt(m,"testsErrored"):0,
+            m.containsKey("reportedTestsRun")?Checkpoint.reqInt(m,"reportedTestsRun"):-1,
+            m.containsKey("reportedTestsFailed")?Checkpoint.reqInt(m,"reportedTestsFailed"):-1,
+            m.containsKey("reportedTestsErrored")?Checkpoint.reqInt(m,"reportedTestsErrored"):-1,
+            m.containsKey("reportedTestsSkipped")?Checkpoint.reqInt(m,"reportedTestsSkipped"):-1,
             m.containsKey("evidenceStatus")?Checkpoint.reqStr(m,"evidenceStatus"):"INCOMPLETE",
             m.containsKey("reportFiles")?Checkpoint.strList(m,"reportFiles"):List.of(),
             Checkpoint.optStr(m, "outputTail"));

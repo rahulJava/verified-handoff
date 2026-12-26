@@ -50,6 +50,7 @@ public final class CheckpointCli {
         for(String cmd:o.getOrDefault("run-command",List.of()))
             evidence.add(CheckpointCollector.runAndRecord(repo,cmd,o.getOrDefault("test-id",List.of())));
         String required=opt(o,"require-test");
+        boolean testNotVerified=false;
         if(required!=null){
             boolean ok=evidence.stream().anyMatch(ev->CheckpointVerifier.testEvidenceVerified(ev,required));
             if(!ok){
@@ -225,6 +226,7 @@ public final class CheckpointCli {
             case INDETERMINATE->3;case REVIEW_REQUIRED->4;};
         System.out.println("workspace verification: "+r.status()+" (exit "+code+")");
         String required=opt(o,"require-test");
+        boolean testNotVerified=false;
         if(required!=null){
             if(r.status()==VerificationStatus.MATCH||r.status()==VerificationStatus.REVIEW_REQUIRED){
                 Checkpoint cp=loadCheckpoint(file);
@@ -234,7 +236,7 @@ public final class CheckpointCli {
                     :CheckpointVerifier.testEvidenceProblem(cp.executionEvidence().get(cp.executionEvidence().size()-1),required);
                 System.out.println("historical required test evidence "+required+": "
                     +(ok.isPresent()?"VERIFIED (explicit PASSED outcome at capture)":"NOT VERIFIED ("+why+")"));
-                if(ok.isEmpty()&&code==0)code=5;
+                if(ok.isEmpty()){testNotVerified=true;if(code==0)code=5;}
                 String freshCmd=opt(o,"fresh-test-command");
                 if(freshCmd!=null){
                     // Trusted caller-supplied command only; checkpoint command is never executed.
@@ -243,7 +245,7 @@ public final class CheckpointCli {
                     System.out.println("fresh required test verification "+required+": "
                         +(fwhy==null?"VERIFIED (explicit PASSED outcome in receiving workspace)"
                                      :"NOT VERIFIED ("+fwhy+")"));
-                    if(fwhy!=null&&code==0)code=5;
+                    if(fwhy!=null){testNotVerified=true;if(code==0)code=5;}
                 }else System.out.println("fresh required test verification: NOT RUN (pass --fresh-test-command with a trusted project command)");
             }else{
                 System.out.println("historical required test evidence: NOT EVALUATED (workspace is "+r.status()+")");
@@ -251,15 +253,26 @@ public final class CheckpointCli {
             }
         }
         if(resume){
-            System.out.println(switch(r.status()){
-                case MATCH->"next step (advisory): workspace matches; run the named test fresh, then resume.";
-                case REVIEW_REQUIRED->"next step (advisory): only review-only differences; a human must review them before resuming. CI may block or allow exit 4 by policy.";
-                case DRIFT_DETECTED->"next step (advisory): do not resume on old evidence; reconcile invalidating differences first.";
-                case INDETERMINATE->"next step (advisory): verification incomplete; investigate or get explicit developer decision.";
-            });
+            System.out.println(resumeAdvice(r.status(),code,required,testNotVerified));
             System.out.println("note: advisory unless harness/CI enforces exit codes 2/3/4/5.");
         }
         return code;
+    }
+    static String resumeAdvice(VerificationStatus status,int code,String required,boolean testNotVerified){
+        if(code==5||(status==VerificationStatus.MATCH&&testNotVerified))
+            return "next step (advisory): workspace matches, but required test "
+                +(required==null?"evidence":required)
+                +" is NOT VERIFIED (exit 5); do not resume on that test evidence until it is verified fresh.";
+        if(status==VerificationStatus.REVIEW_REQUIRED&&testNotVerified)
+            return "next step (advisory): review-only workspace differences need human review, and required test "
+                +(required==null?"evidence":required)
+                +" is NOT VERIFIED; do not resume until both are resolved. CI may block or allow exit 4 by policy.";
+        return switch(status){
+            case MATCH->"next step (advisory): workspace matches; run the named test fresh, then resume.";
+            case REVIEW_REQUIRED->"next step (advisory): only review-only differences; a human must review them before resuming. CI may block or allow exit 4 by policy.";
+            case DRIFT_DETECTED->"next step (advisory): do not resume on old evidence; reconcile invalidating differences first.";
+            case INDETERMINATE->"next step (advisory): verification incomplete; investigate or get explicit developer decision.";
+        };
     }
     static String excludeRel(Path repo,Path checkpointFile){
         try{Path root=Git.root(repo).toAbsolutePath().normalize();

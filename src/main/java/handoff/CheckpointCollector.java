@@ -35,39 +35,72 @@ public final class CheckpointCollector {
         int exit=p.waitFor(); Instant finished=Instant.now();
 
         Map<String,TestOutcome> byId=new LinkedHashMap<>();
-        // Plain runner lines: PASS/FAIL/SKIP/ERROR Class#method
-        Matcher lines=Pattern.compile("(?m)^(PASS|FAIL|SKIP|SKIPPED|ERROR)\\s+([A-Za-z_$][\\w.$]*#[A-Za-z_$][\\w$]*)\\b").matcher(out);
+        boolean duplicateConflict=false;
+        // Plain runner lines: PASS/FAIL/SKIP/ERROR Class#method. The ID must
+        // be a complete token: PASS Foo#bar-different is not evidence for Foo#bar.
+        Matcher lines=Pattern.compile("(?m)^(PASS|FAIL|SKIP|SKIPPED|ERROR)\\s+([A-Za-z_$][\\w.$]*#[A-Za-z_$][\\w$]*)(?=$|[\\s:;,)\\]])").matcher(out);
         while(lines.find()){
             TestOutcomeStatus st=switch(lines.group(1)){
                 case "PASS"->TestOutcomeStatus.PASSED; case "FAIL"->TestOutcomeStatus.FAILED;
                 case "ERROR"->TestOutcomeStatus.ERROR; default->TestOutcomeStatus.SKIPPED;};
-            byId.put(lines.group(2),new TestOutcome(lines.group(2),st,"stdout:"+executionId));
+            TestOutcome prev=byId.put(lines.group(2),new TestOutcome(lines.group(2),st,"stdout:"+executionId));
+            if(prev!=null&&prev.status()!=st)duplicateConflict=true;
         }
         SurefireReports.Parsed surefire=SurefireReports.parseChanged(root,before);
-        for(TestOutcome o:surefire.outcomes()) byId.put(o.testId(),o); // report wins over stdout
+        for(TestOutcome o:surefire.outcomes()){
+            TestOutcome prev=byId.put(o.testId(),o); // report wins over stdout
+            if(prev!=null&&prev.status()!=o.status())duplicateConflict=true;
+        }
         List<TestOutcome> outcomes=new ArrayList<>(byId.values());
 
-        int run=0,failed=0,errors=0,skipped=0; boolean summary=false;
+        // Preserve the runner's original summary separately. Observed counts
+        // below are derived only from parsed individual outcomes; overwriting
+        // the summary would hide contradictions such as PASS + Failures: 1.
+        int reportedRun=-1,reportedFailed=-1,reportedErrors=-1,reportedSkipped=-1;
+        boolean summary=false,multipleSummaries=false;
         Matcher m=Pattern.compile("Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+)").matcher(out);
-        while(m.find()){summary=true;run=Integer.parseInt(m.group(1));failed=Integer.parseInt(m.group(2));
-            errors=Integer.parseInt(m.group(3));skipped=Integer.parseInt(m.group(4));}
-        if(!outcomes.isEmpty()){
-            // Individual outcomes are authoritative for counts when present.
-            run=(int)outcomes.stream().filter(o->o.status()!=TestOutcomeStatus.SKIPPED).count();
-            failed=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.FAILED).count();
-            errors=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.ERROR).count();
-            skipped=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.SKIPPED).count();
+        while(m.find()){
+            int r=Integer.parseInt(m.group(1)),f=Integer.parseInt(m.group(2));
+            int e=Integer.parseInt(m.group(3)),sk=Integer.parseInt(m.group(4));
+            if(summary&&(r!=reportedRun||f!=reportedFailed||e!=reportedErrors||sk!=reportedSkipped)
+                    &&r<reportedRun) multipleSummaries=true; // shrinking totals cannot be per-class -> total
+            summary=true;reportedRun=r;reportedFailed=f;reportedErrors=e;reportedSkipped=sk;
+        }
+        // Surefire totals are another original summary. If stdout has none,
+        // preserve those; if both exist they must agree.
+        boolean summaryContradiction=multipleSummaries;
+        if(surefire.reportedTestsRun()>=0||surefire.reportedTestsFailed()>=0
+                ||surefire.reportedTestsErrored()>=0||surefire.reportedTestsSkipped()>=0){
+            if(!summary){
+                reportedRun=surefire.reportedTestsRun();reportedFailed=surefire.reportedTestsFailed();
+                reportedErrors=surefire.reportedTestsErrored();reportedSkipped=surefire.reportedTestsSkipped();
+                summary=true;
+            }else if((surefire.reportedTestsRun()>=0&&surefire.reportedTestsRun()!=reportedRun)
+                    ||(surefire.reportedTestsFailed()>=0&&surefire.reportedTestsFailed()!=reportedFailed)
+                    ||(surefire.reportedTestsErrored()>=0&&surefire.reportedTestsErrored()!=reportedErrors)
+                    ||(surefire.reportedTestsSkipped()>=0&&surefire.reportedTestsSkipped()!=reportedSkipped)){
+                summaryContradiction=true;
+            }
         }
         int passed=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.PASSED).count();
+        int failed=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.FAILED).count();
+        int errors=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.ERROR).count();
+        int skipped=(int)outcomes.stream().filter(o->o.status()==TestOutcomeStatus.SKIPPED).count();
+        int run=passed+failed+errors; // observed non-skipped executions
+        if(summary&&SurefireReports.reportedContradicts(outcomes,reportedRun,reportedFailed,reportedErrors,reportedSkipped))
+            summaryContradiction=true;
+        if(exit==0&&(failed>0||errors>0||reportedFailed>0||reportedErrors>0))
+            summaryContradiction=true;
         String status;
         if(surefire.status().equals("MALFORMED")) status="MALFORMED";
+        else if(duplicateConflict||summaryContradiction||surefire.status().equals("INCONSISTENT")) status="INCONSISTENT";
         else if(outcomes.isEmpty()) status="INCOMPLETE"; // incl. unknown selector / zero tests
-        else if(summary && run+skipped!=outcomes.size()) status="INCOMPLETE";
         else status="COMPLETE";
         List<String> reports=surefire.outcomes().stream().map(TestOutcome::source).distinct().toList();
         String tail=out.length()>2000?out.substring(out.length()-2000):out;
         if(!surefire.errors().isEmpty()) tail=(tail+"\nSurefire report errors: "+surefire.errors()).strip();
         return new ExecutionEvidence(executionId,command,root.toString(),started.toString(),finished.toString(),
-            exit,List.copyOf(declaredTestIds),outcomes,run,passed,failed,skipped,errors,status,reports,tail.strip());
+            exit,List.copyOf(declaredTestIds),outcomes,run,passed,failed,skipped,errors,
+            reportedRun,reportedFailed,reportedErrors,reportedSkipped,status,reports,tail.strip());
     }
 }

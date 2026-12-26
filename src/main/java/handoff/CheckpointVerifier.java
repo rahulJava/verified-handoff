@@ -136,7 +136,27 @@ public final class CheckpointVerifier {
         if(!"COMPLETE".equals(ev.evidenceStatus())) return "evidence status is "+ev.evidenceStatus();
         if(ev.exitCode()!=0) return "command exit code was "+ev.exitCode();
         if(ev.testsRun()<1) return "zero tests ran (unknown selector or no execution)";
-        Optional<TestOutcome> o=ev.testOutcomes().stream().filter(x->x.testId().equals(requiredTestId)).findFirst();
+        // Defense in depth for stored evidence: observed counts, individual
+        // outcomes, and the preserved original summary must all agree.
+        long passed=ev.testOutcomes().stream().filter(x->x.status()==TestOutcomeStatus.PASSED).count();
+        long failed=ev.testOutcomes().stream().filter(x->x.status()==TestOutcomeStatus.FAILED).count();
+        long errored=ev.testOutcomes().stream().filter(x->x.status()==TestOutcomeStatus.ERROR).count();
+        long skipped=ev.testOutcomes().stream().filter(x->x.status()==TestOutcomeStatus.SKIPPED).count();
+        if(ev.testsPassed()!=passed||ev.testsFailed()!=failed||ev.testsErrored()!=errored
+                ||ev.testsSkipped()!=skipped||ev.testsRun()!=passed+failed+errored
+                ||ev.testOutcomes().size()!=ev.testsRun()+ev.testsSkipped())
+            return "inconsistent test counts in execution evidence";
+        if((ev.reportedTestsRun()>=0&&ev.reportedTestsRun()!=ev.testOutcomes().size())
+                ||(ev.reportedTestsFailed()>=0&&ev.reportedTestsFailed()!=failed)
+                ||(ev.reportedTestsErrored()>=0&&ev.reportedTestsErrored()!=errored)
+                ||(ev.reportedTestsSkipped()>=0&&ev.reportedTestsSkipped()!=skipped))
+            return "reported test summary contradicts parsed outcomes";
+        if(ev.reportedTestsFailed()>0||ev.reportedTestsErrored()>0)
+            return "reported test summary contains failures or errors";
+        List<TestOutcome> requiredOutcomes=ev.testOutcomes().stream()
+            .filter(x->x.testId().equals(requiredTestId)).toList();
+        if(requiredOutcomes.size()>1) return "duplicate outcomes for required test";
+        Optional<TestOutcome> o=requiredOutcomes.stream().findFirst();
         if(o.isEmpty()) return "required test absent from parsed outcomes";
         if(o.get().status()!=TestOutcomeStatus.PASSED) return "required test outcome was "+o.get().status();
         if(ev.testOutcomes().stream().anyMatch(x->x.status()==TestOutcomeStatus.FAILED||x.status()==TestOutcomeStatus.ERROR))

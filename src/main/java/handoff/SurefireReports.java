@@ -10,7 +10,9 @@ import org.xml.sax.*;
 
 /** Secure Surefire TEST-*.xml parsing. DOCTYPE/external entities are rejected. */
 final class SurefireReports {
-    record Parsed(List<TestOutcome> outcomes, String status, List<String> errors) {}
+    record Parsed(List<TestOutcome> outcomes, String status, List<String> errors,
+                  int reportedTestsRun, int reportedTestsFailed,
+                  int reportedTestsErrored, int reportedTestsSkipped) {}
     record Snapshot(Map<Path,String> fingerprints) {}
 
     static Snapshot snapshot(Path repo) throws IOException {
@@ -36,14 +38,32 @@ final class SurefireReports {
     }
     static Parsed parseFiles(Path repo, List<Path> files) {
         List<TestOutcome> out=new ArrayList<>(); List<String> errors=new ArrayList<>();
+        int repRun=-1,repFailed=-1,repErrored=-1,repSkipped=-1;
         for(Path f:files){
-            try{ out.addAll(parseFile(repo,f)); }
-            catch(Exception e){ errors.add(f.getFileName()+": "+e.getMessage()); }
+            try{
+                Parsed one=parseFile(repo,f); out.addAll(one.outcomes());
+                repRun=addReported(repRun,one.reportedTestsRun());
+                repFailed=addReported(repFailed,one.reportedTestsFailed());
+                repErrored=addReported(repErrored,one.reportedTestsErrored());
+                repSkipped=addReported(repSkipped,one.reportedTestsSkipped());
+            }catch(Exception e){ errors.add(f.getFileName()+": "+e.getMessage()); }
         }
         String status=!errors.isEmpty()?"MALFORMED":(files.isEmpty()?"INCOMPLETE":"COMPLETE");
-        return new Parsed(out,status,errors);
+        if(status.equals("COMPLETE")&&reportedContradicts(out,repRun,repFailed,repErrored,repSkipped))
+            status="INCONSISTENT";
+        return new Parsed(out,status,errors,repRun,repFailed,repErrored,repSkipped);
     }
-    static List<TestOutcome> parseFile(Path repo, Path f) throws Exception {
+    private static int addReported(int total,int value){
+        if(value<0)return total; return total<0?value:total+value;
+    }
+    static boolean reportedContradicts(List<TestOutcome> out,int repRun,int repFailed,int repErrored,int repSkipped){
+        long failed=out.stream().filter(o->o.status()==TestOutcomeStatus.FAILED).count();
+        long errored=out.stream().filter(o->o.status()==TestOutcomeStatus.ERROR).count();
+        long skipped=out.stream().filter(o->o.status()==TestOutcomeStatus.SKIPPED).count();
+        return (repRun>=0&&repRun!=out.size())||(repFailed>=0&&repFailed!=failed)
+            ||(repErrored>=0&&repErrored!=errored)||(repSkipped>=0&&repSkipped!=skipped);
+    }
+    static Parsed parseFile(Path repo, Path f) throws Exception {
         DocumentBuilderFactory fac=DocumentBuilderFactory.newInstance();
         fac.setNamespaceAware(true); fac.setXIncludeAware(false); fac.setExpandEntityReferences(false);
         fac.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
@@ -81,7 +101,17 @@ final class SurefireReports {
             out.add(new TestOutcome(simpleName(cls)+"#"+name,st,source));
         }
         if(out.isEmpty()) throw new IOException("no testcase elements");
-        return out;
+        Element suite=d.getDocumentElement();
+        int repRun=reportedAttr(suite,"tests"),repFailed=reportedAttr(suite,"failures");
+        int repErrored=reportedAttr(suite,"errors"),repSkipped=reportedAttr(suite,"skipped");
+        String status=reportedContradicts(out,repRun,repFailed,repErrored,repSkipped)
+            ?"INCONSISTENT":"COMPLETE";
+        return new Parsed(out,status,List.of(),repRun,repFailed,repErrored,repSkipped);
+    }
+    private static int reportedAttr(Element suite,String name)throws IOException{
+        if(suite==null||!suite.hasAttribute(name))return -1;
+        try{int v=Integer.parseInt(suite.getAttribute(name));if(v<0)throw new NumberFormatException();return v;}
+        catch(NumberFormatException e){throw new IOException("bad testsuite "+name+" attribute");}
     }
     private static String simpleName(String fqcn){int d=fqcn.lastIndexOf('.');return d<0?fqcn:fqcn.substring(d+1);}
 }
