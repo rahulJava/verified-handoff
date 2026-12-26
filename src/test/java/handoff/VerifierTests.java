@@ -199,6 +199,49 @@ public final class VerifierTests {
             "printf 'Tests run: 0, Failures: 0, Errors: 0, Skipped: 0\\n'",List.of(req));
         check(unknownSel.evidenceStatus().equals("INCOMPLETE"),"collector zero-test run is INCOMPLETE");
 
+        // Contradictory fresh output must never verify, even with exit 0.
+        var contradictoryFailure=CheckpointCollector.runAndRecord(rc,
+            "printf 'PASS SyncClientTest#cancelStopsPendingTransfer\\nTests run: 2, Failures: 1, Errors: 0, Skipped: 0\\n'",
+            List.of(req));
+        check(contradictoryFailure.evidenceStatus().equals("INCONSISTENT")
+            &&contradictoryFailure.reportedTestsRun()==2&&contradictoryFailure.reportedTestsFailed()==1
+            &&contradictoryFailure.testsRun()==1&&contradictoryFailure.testsFailed()==0
+            &&!CheckpointVerifier.testEvidenceVerified(contradictoryFailure,req),
+            "PASS plus summary Failures: 1 is INCONSISTENT and does NOT verify");
+        var contradictoryZero=CheckpointCollector.runAndRecord(rc,
+            "printf 'PASS SyncClientTest#cancelStopsPendingTransfer\\nTests run: 0, Failures: 0, Errors: 0, Skipped: 0\\n'",
+            List.of(req));
+        check(contradictoryZero.evidenceStatus().equals("INCONSISTENT")
+            &&contradictoryZero.reportedTestsRun()==0
+            &&!CheckpointVerifier.testEvidenceVerified(contradictoryZero,req),
+            "PASS plus zero-test summary is INCONSISTENT and does NOT verify");
+        var partialId=CheckpointCollector.runAndRecord(rc,
+            "printf 'PASS SyncClientTest#cancelStopsPendingTransfer-different\\nTests run: 1, Failures: 0, Errors: 0, Skipped: 0\\n'",
+            List.of(req));
+        check(partialId.testOutcomes().isEmpty()
+            &&!CheckpointVerifier.testEvidenceVerified(partialId,req),
+            "partial test ID prefix does NOT verify exact required test");
+        var inconsistentSurefire=SurefireReports.parseFiles(Path.of("."),
+            List.of(fx.resolve("inconsistent/TEST-SyncClientTest.xml")));
+        check(inconsistentSurefire.status().equals("INCONSISTENT")
+            &&inconsistentSurefire.reportedTestsRun()==2&&inconsistentSurefire.reportedTestsFailed()==1,
+            "Surefire totals contradicting testcase outcomes are INCONSISTENT");
+        var inconsistentRun=CheckpointCollector.runAndRecord(rc,
+            "cp '"+fx.resolve("inconsistent/TEST-SyncClientTest.xml").toAbsolutePath()
+                +"' target/surefire-reports/TEST-SyncClientTest.xml",List.of(req));
+        check(inconsistentRun.evidenceStatus().equals("INCONSISTENT")
+            &&inconsistentRun.reportedTestsFailed()==1
+            &&!CheckpointVerifier.testEvidenceVerified(inconsistentRun,req),
+            "fresh inconsistent Surefire report blocks verification");
+        var storedContradiction=new ExecutionEvidence("exec-x","cmd",".",null,null,0,List.of(req),
+            List.of(new TestOutcome(req,TestOutcomeStatus.PASSED,"stdout")),
+            1,1,0,0,0,2,1,0,0,"COMPLETE",List.of(),"Tests run: 2, Failures: 1");
+        check(!CheckpointVerifier.testEvidenceVerified(storedContradiction,req),
+            "stored reported summary contradicting outcomes does NOT verify");
+        check(CheckpointCli.resumeAdvice(VerificationStatus.MATCH,5,req,true).contains("NOT VERIFIED (exit 5)")
+            &&CheckpointCli.resumeAdvice(VerificationStatus.MATCH,5,req,true).contains("do not resume"),
+            "resume advice respects exit 5 even when workspace MATCHes");
+
         // Scope boundary: src must not match src-backup; README review-only.
         Path rs=repo(); Files.createDirectories(rs.resolve("src")); Files.createDirectories(rs.resolve("src-backup"));
         Files.writeString(rs.resolve("src/A.java"),"class A{}\n"); Files.writeString(rs.resolve("src-backup/B.java"),"class B{}\n");
